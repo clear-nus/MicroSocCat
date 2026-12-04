@@ -18,7 +18,8 @@ A 25 cm walking robot of the NUS SoC mascot, built on the Microduck recipe: 16 D
 ## Getting started
 
 ```bash
-git clone --recurse-submodules https://github.com/checkpoint214159/soccat-temp soccat
+git lfs install
+git clone --recurse-submodules https://github.com/clear-nus/MicroSocCat soccat
 cd soccat
 uv run tools/sync_sim.py      # robot.yaml + STLs -> soccat_rl, rebuild MJCF, run checks
 ```
