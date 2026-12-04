@@ -1,6 +1,6 @@
-# SoCCat
+# MicroSocCat
 
-A 25 cm walking robot of the NUS SoC mascot, built on the Microduck recipe: 16 Dynamixel XL330 servos, policies trained with RL in MuJoCo and run on the robot at 50 Hz.
+Robot version of the NUS SoC mascot, inspired by Microduck: a 25 cm walking robot with 16 Dynamixel XL330 servos, running policies trained with RL in MuJoCo at 50 Hz.
 
 ## Layout
 
