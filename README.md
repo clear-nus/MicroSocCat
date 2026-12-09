@@ -24,7 +24,17 @@ cd soccat
 uv run tools/sync_sim.py      # robot.yaml + STLs -> soccat_rl, rebuild MJCF, run checks
 ```
 
-Then see `soccat_rl/SOCCAT.md` for training and `docs/architecture.md` for how the pieces connect.
+Then:
+
+- **[docs/setup.md](docs/setup.md)**: view a pretrained policy on any laptop, check the pipeline without a GPU, and train (NVIDIA/WSL or Hugging Face Jobs).
+- `soccat_rl/SOCCAT.md` for SoCCat-specific sim work, `docs/architecture.md` for how the pieces connect.
+
+Quick look, no GPU needed:
+
+```bash
+uv run tools/fetch_pack.py microduck-baseline    # pretrained Microduck policies
+tools/pipeline_check.sh --skip-tests             # train -> export -> rollout, on CPU
+```
 
 ## Working rules
 

@@ -1,0 +1,14 @@
+# Policy packs: a manifest.json plus its ONNX files, hosted on the Hugging Face Hub.
+# Only these pointers live in git. Fetch a pack with
+#   uv run tools/fetch_pack.py <name>
+# which downloads the pinned revision into policies/.cache/<name>/ (gitignored).
+#
+# Pin `revision` to a commit sha so everyone runs the same bytes; bump it on purpose.
+
+packs:
+  microduck-baseline:
+    repo: pollen-robotics/microduck-policies
+    revision: 236d1835b03ac7b45d962efbf2fe3a6940206112   # main as of 2026-12-09
+    robot: microduck          # 14 joints, 61-D obs; runs on soccat_rl's microduck scene, not SoCCat
+    license: apache-2.0
+    description: Pollen's shipped Microduck set (walk, stand, sit/stand, ground pick, kicks, roulade, rollers).

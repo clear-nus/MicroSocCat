@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Policy packs fetched by tools/fetch_pack.py (pointers live in policies/packs.yaml)
+policies/.cache/
+# Output of tools/pipeline_check.sh
+.pipeline_check/
