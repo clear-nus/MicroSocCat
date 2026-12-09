@@ -10,6 +10,8 @@ policies/
 
 Or, preferred once there are several, a Hugging Face model repo per policy set (as Pollen does with `microduck-policies`), with only pointers kept here.
 
+Pointers live in [`packs.yaml`](packs.yaml), pinned to a commit. `uv run tools/fetch_pack.py <name>` downloads one into `policies/.cache/<name>/` (gitignored). `microduck-baseline` is Pollen's shipped set, used until SoCCat has its own policies.
+
 ## Producing one
 
 ```bash
