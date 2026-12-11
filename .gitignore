@@ -226,3 +226,6 @@ __marimo__/
 policies/.cache/
 # Output of tools/pipeline_check.sh
 .pipeline_check/
+
+# Evaluation reports (tools/slurm/eval.sbatch, eval_policy.py --out eval/...)
+/eval/

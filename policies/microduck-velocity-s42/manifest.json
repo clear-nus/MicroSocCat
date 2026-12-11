@@ -1,0 +1,47 @@
+{
+  "schema_version": 2,
+  "model_api": 1,
+  "obs_len": 61,
+  "action_len": 14,
+  "robot": {
+    "model": "microduck",
+    "hw_rev": 1,
+    "servos": "xl330",
+    "control_hz": 50
+  },
+  "description": "MicroSocCat's own Microduck baseline (one policy).",
+  "policies": [
+    {
+      "file": "velocity-s42-5998.onnx",
+      "name": "velocity-s42",
+      "kind": "perpetual",
+      "entry_pose": "standing",
+      "description": "Mjlab-Velocity-Flat-MicroDuck trained unmodified by the MicroSocCat team (seed 42, 6000 iterations, one A100 80GB on the SoC cluster). The team's baseline walking policy until SoCCat has its own.",
+      "command": {
+        "encoding": "constant",
+        "idle": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "twist": "[vx, vy, wz] velocity command; trained on vx ±0.4, vy ±0.3 m/s, wz ±1.0 rad/s",
+        "head": "head_pose (4): small offsets, as sampled in training",
+        "body": "body_pose (6): small offsets, as sampled in training"
+      },
+      "duration_s": null,
+      "slot": "walk",
+      "training": {
+        "task_id": "Mjlab-Velocity-Flat-MicroDuck",
+        "repo": "checkpoint214159/soccat_rl",
+        "commit": "b1c9301",
+        "dirty": false,
+        "run": "microsoccat/soccat/c9qwjdrk",
+        "checkpoint": 5998,
+        "seed": 42,
+        "checkpoint_sha256": "9a9511a25902a7a13891c171c2b3f6a0628b463ed6da846210f7dab9fbc55f9c",
+        "wandb_artifact": "microsoccat/soccat/velocity-flat-microduck-s42:v0"
+      },
+      "sha256": "8daa024cf6fd19ab67f78fc340d01794831455e2bdcda43264ca4d225a6fd7d2"
+    }
+  ]
+}

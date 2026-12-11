@@ -1,12 +1,13 @@
-# Setup: view, train and check policies
+# Setup: view, train, evaluate and check policies
 
-Three ways in, from lightest to heaviest. Pick the first one that does what you need.
+Four ways in, from lightest to heaviest. Pick the first one that does what you need.
 
 | You want to | Needs | Section |
 |---|---|---|
 | Watch a policy walk, drive it with the keyboard | Any laptop (Mac, Linux, WSL) | [1. View a policy](#1-view-a-policy-any-machine) |
 | Check the whole pipeline still works after a change | Linux or WSL, no GPU | [2. Pipeline check](#2-pipeline-check-no-gpu) |
 | Train a real policy | NVIDIA GPU, the SoC Slurm cluster, or Hugging Face Jobs | [3. Train](#3-train) |
+| Compare policies with numbers (tracking, drift, pushes, getting up) | The SoC cluster, or any machine after `uv sync` (slower on CPU) | [4. Evaluate](#4-evaluate) |
 
 ## 0. Clone
 
@@ -165,6 +166,47 @@ uv run scripts/infer_policy.py --walking walk.onnx --new-cmd-obs
 ```
 
 Export runs fine on CPU (under a minute), so a checkpoint trained elsewhere can be exported on a laptop. Always export through `scripts/export.py`: it bakes the observation normaliser into the ONNX.
+
+## 4. Evaluate
+
+`soccat_rl/scripts/eval_policy.py` runs every policy through the same scenario suite (velocity tracking, straight-walk drift, standing, pushes, getting up) on batched envs with the training physics, and writes `results.md`, `results.csv`, `results.json` and a shareable `report.html`. What each battery and metric means: `soccat_rl/docs/eval.md`.
+
+**Policies to compare.** Specs are `pack:<pack>/<file>` (packs listed in `policies/packs.yaml`), `hf://<owner>/<repo>/<file>`, or a path:
+
+| Spec | What |
+|---|---|
+| `pack:microduck-velocity-s42/velocity-s42-5998.onnx` | Ours: Velocity-Flat, seed 42, 6000 its on an A100 (W&B `microsoccat/soccat/c9qwjdrk`). Committed in `policies/` |
+| `hf://Datawhale/Microduck-RL-4096x6000/export/microduck_policy_5999.onnx` | Datawhale's reproduction of the same task |
+| `pack:microduck-baseline/velstand.onnx` | Pollen's shipped walk policy (walk + stand + fall recovery) |
+
+**On the SoC cluster** (after the one-time setup in [3. Train](#on-the-soc-compute-cluster-slurm)), from `~/soccat`:
+
+```bash
+git pull && git submodule update --init          # eval_policy.py lives in the submodule
+POLICIES="pack:microduck-velocity-s42/velocity-s42-5998.onnx \
+          hf://Datawhale/Microduck-RL-4096x6000/export/microduck_policy_5999.onnx \
+          pack:microduck-baseline/velstand.onnx" \
+OUT=eval/three-way sbatch tools/slurm/eval.sbatch
+tail -f logs/slurm/soccat-eval-<jobid>.out       # summary table at the end, ~5 min for three policies
+```
+
+The job fetches the packs it needs, runs on an A100 40GB, prints the summary table and leaves the full output in `eval/three-way/eval.log`. Copy the report home with `scp -r <soc-id>@xlogin.comp.nus.edu.sg:soccat/eval/three-way .` and open `report.html`.
+
+**Videos** are skipped on the cluster (software rendering there is about 10x slower). Render them on a laptop into the same folder; they merge into the existing report:
+
+```bash
+cd soccat_rl
+uv run python ../tools/fetch_pack.py microduck-baseline microduck-velocity-s42
+uv run scripts/eval_policy.py run pack:microduck-velocity-s42/velocity-s42-5998.onnx \
+    hf://Datawhale/Microduck-RL-4096x6000/export/microduck_policy_5999.onnx pack:microduck-baseline/velstand.onnx \
+    --only video --device cpu --out ../eval/three-way
+```
+
+**On a laptop only** (no cluster): after `uv sync` in `soccat_rl`, add `--device cpu`. A full suite takes a while on CPU; `--quick --envs-per-group 2` is a fast smoke test, not numbers to compare.
+
+**Comparing runs fairly:** same suite, `--dr`, envs per group and seed (the report warns when merged results differ). With the default 32 envs per group a fall rate moves in steps of about 3 %, so for close calls raise `--envs-per-group` or merge several seeds with `eval_policy.py report a/results.json b/results.json --out <dir>`.
+
+**Adding a policy for others to use:** put the ONNX (exported with `scripts/export.py`) and a `manifest.json` in `policies/<name>/`, add a `path:` entry to `policies/packs.yaml`, and commit both: ONNX files under `policies/` are plain git, about 0.8 MB each, so no Git LFS is needed. Copy `policies/microduck-velocity-s42/manifest.json` as the template.
 
 ## Reference numbers
 

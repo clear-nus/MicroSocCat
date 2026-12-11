@@ -2,3 +2,6 @@
 *.stp filter=lfs diff=lfs merge=lfs -text
 *.onnx filter=lfs diff=lfs merge=lfs -text
 *.glb filter=lfs diff=lfs merge=lfs -text
+# Exported policies are small (~0.8 MB) and stored as plain git files, so a clone works without
+# git-lfs. Keep .pt checkpoints out of git entirely (policies/README.md).
+policies/**/*.onnx -filter -diff -merge binary

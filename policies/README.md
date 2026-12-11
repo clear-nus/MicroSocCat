@@ -10,7 +10,7 @@ policies/
 
 Or, preferred once there are several, a Hugging Face model repo per policy set (as Pollen does with `microduck-policies`), with only pointers kept here.
 
-Pointers live in [`packs.yaml`](packs.yaml), pinned to a commit. `uv run tools/fetch_pack.py <name>` downloads one into `policies/.cache/<name>/` (gitignored). `microduck-baseline` is Pollen's shipped set, used until SoCCat has its own policies.
+Pointers live in [`packs.yaml`](packs.yaml), pinned to a commit. `uv run tools/fetch_pack.py <name>` downloads one into `policies/.cache/<name>/` (gitignored). `microduck-baseline` is Pollen's shipped set; `microduck-velocity-s42` is our own baseline, committed here (`path:` entry) because we have no Hugging Face org yet.
 
 ## Producing one
 
@@ -28,5 +28,5 @@ Schema 2 from Microduck, plus the SoCCat robot model version. Minimum fields: ta
 
 ## Remarks
 
-- `.onnx` files are tracked with Git LFS.
+- `.onnx` files under `policies/` are plain git, not Git LFS (about 0.8 MB each; see `.gitattributes`), so a clone works without git-lfs. If that ever grows past a few dozen policies, move them to a Hugging Face org repo and keep only `repo:` pointers in `packs.yaml`.
 - Never put training checkpoints (`.pt`) here; they go to a separate training-bundle repo (see `soccat_rl/docs/training_checkpoints.md`).
