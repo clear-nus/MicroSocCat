@@ -225,6 +225,26 @@ uv run scripts/eval_policy.py run pack:microduck-velocity-s42/velocity-s42-5998.
 
 Upstream quotes 1-2 h for a usable gait at 4096 envs on a fast GPU. Both policies drift about 3 m sideways over 30 s on a straight-ahead command (ours left, theirs right), so the yaw drift comes from the recipe rather than the run; this task trains without the left/right mirror loss (see #7). Datawhale's `model_5999.pt` exported on our CPU gives an ONNX identical to their published one (max output difference 0.0).
 
+### Where training saturates
+
+From our run's W&B history ([`microsoccat/soccat/c9qwjdrk`](https://wandb.ai/microsoccat/soccat/runs/c9qwjdrk)), as 100-iteration rolling means. "Reaches 95 %" means 95 % of the way from its value at iteration 100 to its mean over the last 500 iterations:
+
+| Metric | Reaches 95 % at | At 1000 | At 2000 | Final (last 500) |
+|---|---|---|---|---|
+| Mean reward | ~900 | 117.7 | 118.1 | 118.0 |
+| Episode length / 1000 | ~710 | 955 | 960 | 959 |
+| Fell-over terminations (as logged) | ~160 | 0.42 | 0.37 | 0.37 |
+| Policy action std | ~1400 | 0.27 | 0.18 | 0.18 |
+| Action acceleration (smoothness) | ~1435 | 0.54 | 0.34 | 0.33 |
+| Yaw-rate tracking error | ~4470 | 1.76 | 1.18 | 1.08 |
+
+- **The reward plateaus at about 900 iterations, but the task keeps getting harder until 2000.** The env's curricula step up at 612, 750, 1000, 1250, 1500 and 2000: the action-rate penalty goes from -0.1 to -1.0, the head-pose command range from 0.07 to 1.4, CoM randomisation from 3 to 15 mm, and standing envs from 2 to 25 %. A flat reward over that stretch means the policy is keeping up with a harder task, not that it has stopped learning. Exploration noise (action std) and smoothness settle at about 1500-1700.
+- **After 2000, almost nothing moves.** Reward, episode length, falls and smoothness are flat. Only yaw tracking keeps improving slowly, by about 8 % between 2000 and 4500.
+- **So about 2000-2500 iterations is enough for this task.** At ~2.2 s per iteration on an A100 80GB, that's 70-90 minutes and fits one 3-hour `gpu` job, against 3 h 44 min for 6000. Use the remaining budget for more seeds rather than more iterations. Before settling on a shorter budget, evaluate the 2000 and 3000 checkpoints against 6000 with `eval_policy.py` (section 4), since training reward doesn't show drift, push recovery or get-up rate.
+- **The dip around 4750-4800** (reward down to ~95, episode length ~760 for ~100 iterations) is our resume point, not a regression: on resume every env starts a fresh episode at once, so the logged episode means most likely cover only short episodes for a while.
+- **Gaps in the W&B history:** iterations 160-611 are missing from the after-the-fact upload to W&B (5548 of 6000 rows). The analysis above starts at iteration 100 and is unaffected after 612.
+- One seed only: treat the exact iteration numbers as rough.
+
 ## Troubleshooting
 
 | Symptom | Fix |
