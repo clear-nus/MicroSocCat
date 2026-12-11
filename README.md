@@ -40,4 +40,4 @@ tools/pipeline_check.sh --skip-tests             # train -> export -> rollout, o
 
 - Change the robot in `robot.yaml` or `hardware/stl`, never in the generated MJCF. Run `tools/sync_sim.py` after.
 - Sim changes are committed inside `soccat_rl` first, then the submodule pointer is bumped here.
-- Large binaries (STEP, ONNX, PDFs) go through Git LFS (`git lfs install` once per machine).
+- Large binaries (STEP, GLB, PDFs) go through Git LFS (`git lfs install` once per machine). Exported policies in `policies/` are the exception: small, plain git (see `policies/README.md`).

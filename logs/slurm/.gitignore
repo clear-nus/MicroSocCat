@@ -1,0 +1,4 @@
+# Slurm job output (tools/slurm/*.sbatch). Kept as an empty folder so sbatch can write here
+# on a fresh clone: Slurm opens --output before the job starts and does not create folders.
+*
+!.gitignore

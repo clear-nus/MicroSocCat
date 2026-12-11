@@ -1,7 +1,8 @@
-# Policy packs: a manifest.json plus its ONNX files, hosted on the Hugging Face Hub.
-# Only these pointers live in git. Fetch a pack with
-#   uv run tools/fetch_pack.py <name>
-# which downloads the pinned revision into policies/.cache/<name>/ (gitignored).
+# Policy packs: a manifest.json plus its ONNX files. Two kinds of entry:
+#   repo + revision  hosted on the Hugging Face Hub; only this pointer lives in git
+#   path             committed in this repo (plain git, no LFS; see .gitattributes)
+# Either way, `uv run tools/fetch_pack.py <name>` makes it available as policies/.cache/<name>/
+# (gitignored), which is where `pack:<name>/<file>` specs in eval_policy.py look.
 #
 # Pin `revision` to a commit sha so everyone runs the same bytes; bump it on purpose.
 
@@ -12,3 +13,8 @@ packs:
     robot: microduck          # 14 joints, 61-D obs; runs on soccat_rl's microduck scene, not SoCCat
     license: apache-2.0
     description: Pollen's shipped Microduck set (walk, stand, sit/stand, ground pick, kicks, roulade, rollers).
+
+  microduck-velocity-s42:
+    path: policies/microduck-velocity-s42
+    robot: microduck
+    description: Our own Velocity-Flat baseline (seed 42, 6000 its, A100 on the SoC cluster; W&B run microsoccat/soccat/c9qwjdrk).
