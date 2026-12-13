@@ -17,5 +17,5 @@ Per-robot files, one per physical build. `soccat_01.yaml` is the template: servo
 
 ## Remarks
 
-- The runtime must build the observation in exactly the order in the policy manifest, and map joint index i to servo ID i + 1 (`robot.yaml`).
+- The runtime must build the observation in exactly the order in the policy manifest, and map policy joint i to its servo through the model's lookup table `soccat_rl/src/mjlab_microduck/robot/soccat_v15/joint_map.yaml` (`policy` -> `servo`). Do not assume servo ID = i + 1: on v1.4 the arms are servos 13, 15, 14, 16.
 - Microduck's runtime rehearsal path (`soccat_rl/scripts/infer_policy.py`) is the place to test a policy against the runtime's observation code before touching hardware.
