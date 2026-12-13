@@ -2,7 +2,8 @@
 # Values below are placeholders until the robot is assembled.
 
 robot: soccat_01
-model: v0.8                 # robot.yaml model this build matches
+model: v1.5                 # robot.yaml model this build matches
+# Policy joint -> servo id: soccat_rl/src/mjlab_microduck/robot/soccat_v15/joint_map.yaml
 
 # Servo zero offsets (rad), added to policy targets before sending. Keyed by servo id.
 zero_offsets: {1: 0.0, 2: 0.0, 3: 0.0, 4: 0.0, 5: 0.0, 6: 0.0, 7: 0.0, 8: 0.0,
@@ -13,7 +14,7 @@ imu_mounting_rpy: [0.0, 0.0, 0.0]
 
 servo:
   baudrate: 1000000
-  position_p_gain: 200      # kp_fw, matches the sim actuator model (microduck default)
+  position_p_gain: 400      # kp_fw, matches the sim actuator model (XL330-M288-T factory default; v1.5 trains at 400)
 
 measured:
-  total_mass_g: null        # weigh and fill in; compare with robot.yaml estimate (754 g)
+  total_mass_g: null        # weigh and fill in; compare with robot.yaml estimate (941.6 g: 15% infill, 1.2 mm shells)
