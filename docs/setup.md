@@ -1,10 +1,11 @@
 # Setup: view, train, evaluate and check policies
 
-Four ways in, from lightest to heaviest. Pick the first one that does what you need.
+Five ways in, from lightest to heaviest. Pick the first one that does what you need.
 
 | You want to | Needs | Section |
 |---|---|---|
 | Watch a policy walk, drive it with the keyboard | Any laptop (Mac, Linux, WSL) | [1. View a policy](#1-view-a-policy-any-machine) |
+| Play with SoCCat in the browser: walk, sit, fall and get up, push things, give typed or spoken commands | Linux, no GPU, about 8 GB of disk | [Playground](#playground-soccat-in-the-browser) |
 | Check the whole pipeline still works after a change | Linux or WSL, no GPU | [2. Pipeline check](#2-pipeline-check-no-gpu) |
 | Train a real policy | NVIDIA GPU, the SoC Slurm cluster, or Hugging Face Jobs | [3. Train](#3-train) |
 | Compare policies with numbers (tracking, drift, pushes, getting up) | The SoC cluster, or any machine after `uv sync` (slower on CPU) | [4. Evaluate](#4-evaluate) |
@@ -58,6 +59,44 @@ MUJOCO_GL=egl uv run --with imageio --with imageio-ffmpeg python ../tools/record
     --seconds 20 --video ../media/walk.mp4 --keys "0.1:up,0.1:up,8:left,14:right" \
     -- --walking ../policies/.cache/microduck-baseline/velstand.onnx --new-cmd-obs
 ```
+
+## Playground (SoCCat in the browser)
+
+Runs the SoCCat v1.5 policy from [`policies/soccat-v15`](../policies/soccat-v15) in a live simulation. Simulation only: the policy has not run on the real robot. Tested on Linux (Fedora); macOS and Windows are untested.
+
+```bash
+cd soccat_rl
+uv sync                                          # first time: about 8 GB
+uv run python playground/run.py                  # then open http://127.0.0.1:8080
+uv run python playground/run.py --viewer native  # or MuJoCo's own window
+```
+
+`v15-all-in-one` is already selected; use the sidebar to walk, sit, push or lay the robot down. Everything it can do is in `soccat_rl/playground/README.md`.
+
+**Typed commands** (optional) use a small language model on the CPU. You need `cmake`, a C++ compiler and a 1.2 GB download. The `llm` folder goes **next to** your `soccat` checkout (or set `SOCCAT_LLM_DIR`). From the folder that contains `soccat`:
+
+```bash
+mkdir -p llm/models && cd llm
+git clone https://github.com/ggml-org/llama.cpp
+cmake -S llama.cpp -B llama.cpp/build && cmake --build llama.cpp/build --target llama-server -j 4
+curl -L -o models/Qwen3.5-2B-Q4_0.gguf https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_0.gguf
+```
+
+With the playground running, in a second terminal in `soccat/soccat_rl`:
+
+```bash
+python3 playground/llm/agent.py --listen         # then type in the viewer's "Say" box
+```
+
+**Voice** (optional, Linux only: records with `pw-record` or `arecord`). In the same `llm` folder:
+
+```bash
+git clone https://github.com/ggml-org/whisper.cpp
+cmake -S whisper.cpp -B whisper.cpp/build && cmake --build whisper.cpp/build --target whisper-server -j 4
+bash whisper.cpp/models/download-ggml-model.sh base.en
+```
+
+Start the agent with `--voice` instead of `--listen` and pick a Voice mode in the viewer.
 
 ## 2. Pipeline check (no GPU)
 

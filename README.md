@@ -26,7 +26,7 @@ uv run tools/sync_sim.py      # robot.yaml + STLs -> soccat_rl, rebuild MJCF, ru
 
 Then:
 
-- **[docs/setup.md](docs/setup.md)**: view a pretrained policy on any laptop, check the pipeline without a GPU, and train (NVIDIA/WSL or Hugging Face Jobs).
+- **[docs/setup.md](docs/setup.md)**: view a pretrained policy on any laptop, play with SoCCat in the browser, check the pipeline without a GPU, and train (NVIDIA/WSL or Hugging Face Jobs).
 - `soccat_rl/SOCCAT.md` for SoCCat-specific sim work, `docs/architecture.md` for how the pieces connect.
 
 Quick look, no GPU needed:
