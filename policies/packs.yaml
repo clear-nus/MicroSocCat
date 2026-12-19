@@ -18,3 +18,8 @@ packs:
     path: policies/microduck-velocity-s42
     robot: microduck
     description: Our own Velocity-Flat baseline (seed 42, 6000 its, A100 on the SoC cluster; W&B run microsoccat/soccat/c9qwjdrk).
+
+  soccat-v15:
+    path: policies/soccat-v15
+    robot: soccat             # v1.5: 16 joints, 69-D obs (67-D for sit-crouch and get-up)
+    description: SoCCat v1.5 all-in-one policy (walk, sit, get up, push) and the three policies it was taught by. Simulation only.
