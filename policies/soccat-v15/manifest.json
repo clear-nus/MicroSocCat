@@ -1,0 +1,135 @@
+{
+  "schema_version": 2,
+  "model_api": 1,
+  "obs_len": 69,
+  "action_len": 16,
+  "robot": {
+    "model": "soccat",
+    "model_version": "v1.5",
+    "servos": "xl330",
+    "control_hz": 50
+  },
+  "description": "SoCCat v1.5 policies. Simulation only: none has run on the real robot.",
+  "policies": [
+    {
+      "file": "all-in-one.onnx",
+      "name": "v15-all-in-one",
+      "obs_len": 69,
+      "kind": "perpetual",
+      "entry_pose": "lying or standing",
+      "description": "Walks, turns, crouch-sits, gets up and pushes crates with one network: the three policies below copied into one (DAgger), then 1000 iterations with pushing practice. Simulation (playground): 72/72 get-ups, 48/48 sits, pushes a 20 cm, 250 g crate 2.9-3.0 m in 20 s. Weak: a 6 N shove while walking knocks it over 15 times of 16; backwards 0.035 m/s for 0.1. Needs two flags from the runtime, see command.body.",
+      "command": {
+        "encoding": "constant",
+        "idle": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "twist": "[vx, vy, wz]; use vx -0.15..0.25, vy +-0.1 m/s, wz +-0.85 rad/s",
+        "head": "head_pose (4): zeros",
+        "body": "body[0] = sit flag (1 = crouch-sit, 0 = stand up / walk); body[1] = get-up flag (1 after a fall, with zero twist, until upright for 0.6 s); rest zeros",
+        "clock": "[sin, cos] of the gait phase, period as in ref_gait.npz"
+      },
+      "duration_s": null,
+      "slot": "walk",
+      "training": {
+        "repo": "checkpoint214159/soccat_rl",
+        "script": "scripts/soccat_combine_skills.py",
+        "commit": "2d98e65",
+        "seed": 1,
+        "checkpoint": 1000,
+        "run": "microsoccat/soccat combine-skills-push-s1",
+        "checkpoint_sha256": "9ee34e7bd9cca6b4679469fc598b48aafc0541b03248ccd202e2c7bc98f6c2fe"
+      },
+      "sha256": "461a614ac43592a2c3549b30623e33543dcca1a8f9d9bb600de105246ae6e8a2"
+    },
+    {
+      "file": "walk-quiet.onnx",
+      "name": "v15-walk-quiet",
+      "obs_len": 69,
+      "kind": "perpetual",
+      "entry_pose": "standing",
+      "description": "Walks and turns with the arms within 1-5 deg of rest. Teacher of all-in-one.",
+      "command": {
+        "encoding": "constant",
+        "idle": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "twist": "[vx, vy, wz]; use vx -0.15..0.25, vy +-0.1 m/s, wz +-0.85 rad/s",
+        "head": "head_pose (4): zeros",
+        "body": "body_pose (6): zeros",
+        "clock": "[sin, cos] of the gait phase"
+      },
+      "duration_s": null,
+      "slot": "walk",
+      "training": {
+        "repo": "checkpoint214159/soccat_rl",
+        "task_id": "Mjlab-Velocity-Flat-SoCCat-V15-QuietArms",
+        "seed": 1,
+        "checkpoint": 5498,
+        "checkpoint_sha256": "381bdcea92535e69422e4f016429bce3fc73b327cc083241a19be50ca9c43192"
+      },
+      "sha256": "34723a9fb7fba8cea354f093837505fd8ee7a652426299dffe88e3a97005c0ce"
+    },
+    {
+      "file": "sit-crouch.onnx",
+      "name": "v15-sitcrouch",
+      "obs_len": 67,
+      "kind": "perpetual",
+      "entry_pose": "standing or crouch sit",
+      "description": "Sits down in a crouch and stands up again. Teacher of all-in-one.",
+      "command": {
+        "encoding": "constant",
+        "idle": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "twist": "twist[0] = 1 sit, 0 stand; rest zeros",
+        "head": "zeros",
+        "body": "zeros"
+      },
+      "duration_s": null,
+      "slot": "sit",
+      "training": {
+        "repo": "checkpoint214159/soccat_rl",
+        "task_id": "Mjlab-SitStand-Flat-SoCCat-V15-Crouch",
+        "seed": 42,
+        "checkpoint": 2999,
+        "checkpoint_sha256": "f6a4f5410be04a7eeee1adb1a07f27d99d97ff8381c6b2913a3a47767a165b7d"
+      },
+      "sha256": "85ca2f2ecc2730ceaec024b7f38f0b52fd19f6da21ebdb3c237d2cfe45e1557d"
+    },
+    {
+      "file": "get-up.onnx",
+      "name": "v15-getup",
+      "obs_len": 67,
+      "kind": "episodic",
+      "entry_pose": "lying",
+      "description": "Gets up from front, back, side or rump and stands. 64/64 on the full-body model. Floor forces in simulation: head about 40 N, arms about 60-66 N. Teacher of all-in-one.",
+      "command": {
+        "encoding": "constant",
+        "idle": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "twist": "zeros",
+        "head": "zeros",
+        "body": "zeros"
+      },
+      "duration_s": null,
+      "slot": "stand_up",
+      "training": {
+        "repo": "checkpoint214159/soccat_rl",
+        "task_id": "Mjlab-Rise-Flat-SoCCat-V15-Gentle",
+        "seed": 42,
+        "checkpoint": 2498,
+        "checkpoint_sha256": "af3e6cf987bbc1fe67bab5b84e32b955ecc0776bb1e9873b1130bda2a81a288a"
+      },
+      "sha256": "303ac81a5c1afa88856035071ccc5a816d8a1c8f8dd85cd1d313ea04c53af00b"
+    }
+  ]
+}
