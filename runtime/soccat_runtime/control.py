@@ -93,7 +93,7 @@ class Robot:
                 raise Refused(f"no sensor data ({self.why_limp}); run doctor")
             h = self.body.slow()
             if h.volts and h.volts < self.safety["min_volts"]:
-                raise Refused(f"battery too low: {h.volts:.1f} V")
+                raise Refused(f"servo supply too low: {h.volts:.1f} V (needs {self.safety['min_volts']:g})")
             if max(h.temps, default=0) >= self.safety["max_temp_c"]:
                 raise Refused(f"a servo is too hot: {max(h.temps)} deg C")
             far = [n for n, p, lo, hi in zip(self.pack.joints, self.sensors.pos, self.pack.low, self.pack.high)
@@ -321,7 +321,7 @@ class Robot:
         self.bad_power = self.bad_power + 1 if 0 < h.volts < self.safety["min_volts"] else 0
         self.hot = self.hot + 1 if max(h.temps, default=0) >= self.safety["max_temp_c"] else 0
         if self.mode != "limp" and max(self.bad_power, self.hot) >= 5:    # 5 s in a row: not just a step's current peak
-            why = f"battery low ({h.volts:.1f} V)" if self.bad_power >= 5 else f"servo hot ({max(h.temps)} deg C)"
+            why = f"servo supply low ({h.volts:.1f} V)" if self.bad_power >= 5 else f"servo hot ({max(h.temps)} deg C)"
             if not self.sit and not self.fallen and self.main.sit_index is not None:
                 self.log(f"{why}: sitting down")
                 if self.action:

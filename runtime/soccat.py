@@ -220,7 +220,7 @@ def cmd_setup(a, h):
     h.run("cat > ~/soccat/soccat.service", unit.encode())
     h.run("cat > ~/soccat/free_serial.sh", (HERE / "free_serial.sh").read_bytes())
     h.run("[ -e ~/soccat/robot.yaml ] || PYTHONPATH=$HOME/soccat/app:$HOME/soccat/lib python3 -c \"from soccat_runtime import config; "
-          f"c=dict(config.DEFAULT); c['servo']=dict(c['servo'],kind='{a.servo}',port='{a.port}'); config.save('$HOME/soccat/robot.yaml', c)\"")
+          f"c=dict(config.DEFAULT); c['servo']=dict(c['servo'],kind='{a.servo}',port='{a.port}',bus_volts={a.bus_volts}); config.save('$HOME/soccat/robot.yaml', c)\"")
     print("installing the service (asks for the robot's sudo password if it has one) ...")
     if h.tty(f"sudo sh -c 'usermod -aG dialout {user}; cp {home}/soccat/soccat.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable soccat && "
              f"sh {home}/soccat/free_serial.sh {shlex.quote(a.port)} > {home}/soccat/serial.log'"):
@@ -352,6 +352,7 @@ def main():
     s = sub.add_parser("setup")
     s.add_argument("host_", metavar="user@robot")
     s.add_argument("--servo", choices=("xl330", "hd1910"), default="xl330")
+    s.add_argument("--bus-volts", type=float, help="voltage of the converter that feeds the servos, e.g. 6 (leave out: battery)")
     s.add_argument("--port", default="/dev/ttyS2", help="serial port of the servo bus on the robot")
     for c in ("push", "pack"):
         s = sub.add_parser(c)

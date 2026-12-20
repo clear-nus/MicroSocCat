@@ -26,7 +26,8 @@ Once per board. Flash a 64-bit Linux with Python 3.11 or later (Armbian Minimal 
 (`ssh-copy-id`). `setup` also takes the system console off the servos' serial port on Armbian; restart the robot when it says so.
 
 ```bash
-soccat setup user@robot                  # --servo hd1910 for the Feetech servos, --port if it is not /dev/ttyS2
+soccat setup user@robot                  # --port if the servos are not on /dev/ttyS2
+#   our build (wiring diagram v0.3):  soccat setup user@robot --servo hd1910 --bus-volts 6
 soccat push --main walk.onnx --stairs stairs.onnx --kick kick.onnx
 ```
 
@@ -74,7 +75,7 @@ stands; the ball must lie 6-10 cm ahead and 3-6 cm to the right.
 
 ```bash
 soccat pack --main walk.onnx -o /tmp/pack
-uv run --project soccat_rl python runtime/sim_robot.py --pack /tmp/pack --home /tmp/bot --view      # --kind hd1910
+uv run --project soccat_rl python runtime/sim_robot.py --pack /tmp/pack --home /tmp/bot --view      # --kind hd1910 --motor hd1910-feetech --volts 6
 SOCCAT_HOME=/tmp/bot PYTHONPATH=runtime uv run --project soccat_rl python -m soccat_runtime run --pack /tmp/pack
 soccat connect --local --agent
 uv run --project soccat_rl --with pytest pytest runtime/tests
@@ -83,10 +84,16 @@ uv run --project soccat_rl --with pytest pytest runtime/tests
 ## Not checked yet
 
 - The real board: step time (0.6 ms of CPU per step on a laptop), Wi-Fi gaps against the 0.5 s limit, which serial port.
-- Real servos. HD-1910: whether the gains written to registers 21-23 take effect at once, and its best P (8 walked best in
-  simulation, with D 0).
-- The IMU is assumed to be Microduck's `imu_to_dxl` board: LSM6DSV16X, id 200 on the servo bus, Dynamixel protocol. Another IMU
-  needs another reader in `soccat_runtime/bus.py`.
+- Real servos. HD-1910: whether the gains written to registers 21-23 take effect at once, and its best P (simulation: 8 at
+  7.4 V, 10 at 6 V, with D 0).
+- The IMU board: id 200 on the servo bus, Microduck's data block. Feetech protocol (address 56, 15 bytes, as in microduck-replica)
+  on HD-1910 buses, Dynamixel (address 124, 12 bytes) with XL330s; `imu: {protocol: dxl}` in `robot.yaml` for a Dynamixel-only
+  board among HD-1910s. Qinmo's board counts turning differently: `imu: {gyro_dps: 0.06098}`. A wrong value here makes the
+  robot shake or fall, so turn it by hand by 90 degrees and compare before the first walk.
+- With a 6 V converter (`--bus-volts 6`) the servos cannot tell how full the battery is: nothing warns before it is empty.
+- Getting up at 6 V. The models were trained for a battery straight on the servos (6.5-8.2 V). In simulation, from the floor with the
+  motors just switched on, they get up within 15 s in 14 of 20 tries with HD-1910s at 6 V (18 of 20 at 7.4 V) and in 3 of 10 with
+  XL330s (9 of 10). Walking, turning and sitting work at 6 V, walking about a fifth slower.
 - Sitting on the rump: the tilt alone does not show it, so the robot would not know it is down.
 
 ## Files

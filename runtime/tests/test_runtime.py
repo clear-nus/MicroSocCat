@@ -99,7 +99,7 @@ class FakeBody:
 @pytest.fixture
 def robot(packdir):
     pack, t = Pack(packdir), [100.0]
-    r = control.Robot(FakeBody(pack), pack, config.DEFAULT["safety"], config.DEFAULT["odometry"], clock=lambda: t[0])
+    r = control.Robot(FakeBody(pack), pack, *config.limits(config.DEFAULT), clock=lambda: t[0])
 
     def run(seconds, touch=True):
         for _ in range(round(seconds / r.dt)):
@@ -258,3 +258,28 @@ def test_setup_frees_the_serial_port_once(tmp_path, before):
     assert ("i2c3-m0" in before) == ("i2c3-m0" in got["overlays"])
     assert got["verbosity"] == "1" and (tmp_path / "armbianEnv.txt.before-soccat").read_text() == before
     assert "already" in go()
+
+
+def test_supply_limit_follows_the_wiring(tmp_path):
+    def limit(**servo):
+        (tmp_path / "r.yaml").write_text(json.dumps({"servo": servo}))
+        return config.limits(config.load(tmp_path / "r.yaml"))[0]["min_volts"]
+    assert limit() == 6.4 and limit(bus_volts=6) == 5.4
+
+
+@pytest.mark.parametrize("imu", ["dxl", "feetech"])
+def test_imu_board_on_a_feetech_bus(packdir, imu):
+    pack = Pack(packdir)
+    sim = sim_robot.SimRobot(pack.meta, "hd1910", imu=imu, vin=6.0)
+    stop = threading.Event()
+    threading.Thread(target=sim.run, args=(stop.is_set,), daemon=True).start()
+    b = Body(**config.body_args(sim.calibration(), pack))
+    s = b.read()
+    assert s.gravity[2] < -0.95 and abs(b.slow().volts - 6.0) < 0.11 and 200 in b.scan()
+    if imu == "feetech":
+        sim.imu_status = 2
+        time.sleep(0.05)
+        with pytest.raises(BusError, match="trouble"):
+            b.read()
+    stop.set()
+    b.close()

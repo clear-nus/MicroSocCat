@@ -39,7 +39,7 @@ def cmd_run(a):
     pack, cfg = Pack(a.pack), config.load(a.config)
     pack.check()
     body = Body(**config.body_args(cfg, pack))
-    robot = Robot(body, pack, cfg["safety"], cfg["odometry"], cfg["calibrated"])
+    robot = Robot(body, pack, *config.limits(cfg), cfg["calibrated"])
     found = body.scan()
     missing = [i for i in [*pack.servo_ids, IMU_ID] if i not in found]
     robot.log(f"pack {pack.name} {pack.version}; " + (f"NOT answering: {missing}" if missing else "all servos and the IMU answer"))
@@ -96,7 +96,7 @@ def cmd_doctor(a):
     for n, i in zip(pack.joints, pack.servo_ids):
         if i not in found:
             say(False, f"servo {i} ({n}) does not answer")
-    say(IMU_ID in found, "IMU answers")
+    say(IMU_ID in found, f"IMU answers (id 200, {'Feetech' if body.imu_at[2] == 15 else 'Dynamixel'} protocol)")
     if len(found) == len(pack.servo_ids) + 1:
         ms, fails, s = [], 0, None
         for _ in range(150):
@@ -110,8 +110,9 @@ def cmd_doctor(a):
         say(fails <= 1, f"150 reads of everything: {fails} failed, {np.median(ms):.1f} ms each (worst {max(ms):.1f})")
         say(np.percentile(ms, 95) < 12, "reads fit in the 20 ms loop")
         h = body.slow()
-        say(h.volts >= cfg["safety"]["min_volts"], f"battery {h.volts:.1f} V")
-        say(max(h.temps) < cfg["safety"]["max_temp_c"], f"hottest servo {max(h.temps)} deg C")
+        safety = config.limits(cfg)[0]
+        say(h.volts >= safety["min_volts"], f"servo supply {h.volts:.1f} V (needs {safety['min_volts']:g})")
+        say(max(h.temps) < safety["max_temp_c"], f"hottest servo {max(h.temps)} deg C")
         if s is not None:
             print(f"  IMU   gravity {[round(float(v), 2) for v in s.gravity]} (upright is [0, 0, -1]), turning {[round(float(v), 2) for v in s.gyro]} rad/s")
             for n, p, lo, hi in zip(pack.joints, s.pos, pack.low, pack.high):

@@ -42,14 +42,19 @@ class Servo:
 
 
 class SimRobot:
-    def __init__(self, meta: dict, kind="xl330", seed=0, scramble=True, vin=7.4):
+    def __init__(self, meta: dict, kind="xl330", seed=0, scramble=True, vin=7.4, motor=None, imu=None):
         import infer_policy as ip
         import mujoco
         from mjlab_microduck.robot.specs import get_spec
         self.mj, self.kind, spec = mujoco, kind, get_spec("soccat", meta["robot"]["version"])
+        self.motor, self.imu_protocol = motor, imu or ("dxl" if kind == "xl330" else "feetech")
         bam = ip.load_bam_model(spec.kp_fw, vin, ip.BAM_MAX_CURRENT)
+        if motor:                           # HD-1910 physics: soccat_rl's playground/servos.py
+            sys.path.insert(0, str(Path(ip.__file__).resolve().parents[1] / "playground"))
+            import servos
+            bam = servos.load(motor, vin, 8, like=bam)
         self.model, self.data, self.bam, _ = ip.load_mujoco_with_bam(
-            str(spec.scene_xml), bam, PHYS_DT / SUBSTEPS, 0.1, ip.BAM_VIN_MIN, per_joint_motors=())
+            str(spec.scene_xml), bam, PHYS_DT / SUBSTEPS, 0.1, min(ip.BAM_VIN_MIN, vin - 1), per_joint_motors=())
         m, d = self.model, self.data
         m.geom_solref[:] = (0.006, 1.0)
         m.geom_solimp[:, :3] = (0.95, 0.99, 0.001)
@@ -73,7 +78,7 @@ class SimRobot:
         self.delay.reset(d.qpos[[self.qadr[self.ctrl_of.index(c)] for c in range(n)]])
         self.servos = {i: Servo(i, kind) for i in self.ids}
         self.dead: set[int] = set()         # ids that stop answering (tests)
-        self.volts, self.temp, self.shove = vin, 35, None
+        self.volts, self.temp, self.shove, self.imu_status = vin, 35, None, 0
         self.hold = None                    # trunk held in the air at this qpos (tests, calibration)
         self.master, slave = pty.openpty()
         tty.setraw(self.master)
@@ -86,7 +91,8 @@ class SimRobot:
 
     def calibration(self) -> dict:
         c = {k: (dict(v) if isinstance(v, dict) else v) for k, v in config.DEFAULT.items()}
-        c["servo"].update(kind=self.kind, port=self.port)
+        c["servo"].update(kind=self.kind, port=self.port, bus_volts=self.volts if self.volts < 7 else None)
+        c["imu"] = dict(c["imu"], protocol=self.imu_protocol)
         c.update(calibrated=True, directions={i: int(s) for i, s in zip(self.ids, self.sign)},
                  zero_offsets={i: round(float(z), 5) for i, z in zip(self.ids, self.zero)}, imu_mount=self.mount.tolist())
         return c
@@ -116,7 +122,8 @@ class SimRobot:
         self.mj.mju_mat2Quat(q, R.ravel())
         q = q if q[0] >= 0 else -q
         raw = np.clip(np.round(g / ImuDecoder.GYRO), -32768, 32767).astype("<i2")
-        return raw.tobytes() + q[1:].astype("<f2").tobytes()
+        self.imu_count = (getattr(self, "imu_count", 0) + 1) % 256
+        return raw.tobytes() + q[1:].astype("<f2").tobytes() + bytes([self.imu_count, self.imu_status, 0])
 
     # -- bus
     def _answer(self, proto, sid, data=b""):
@@ -134,7 +141,7 @@ class SimRobot:
             time.sleep(0.001)
             return
         while True:
-            # on a Feetech bus the IMU still speaks Dynamixel: both kinds of packet share the line
+            # an IMU board in Dynamixel mode on a Feetech bus: both kinds of packet share the line
             dx = self.buf.find(Dxl2.HEAD)
             proto = Dxl2 if dx == 0 or (self.kind == "xl330") else Sts
             p = proto.parse(self.buf)
@@ -157,9 +164,10 @@ class SimRobot:
                 for k in range(0, len(rest), size + 1):
                     if rest[k] in self.servos and rest[k] not in self.dead:
                         self.servos[rest[k]].mem[addr:addr + size] = rest[k + 1:k + 1 + size]
-            elif sid == IMU_ID and two and inst == 2 and IMU_ID not in self.dead:
+            elif sid == IMU_ID and two == (self.imu_protocol == "dxl") and inst == 2 and IMU_ID not in self.dead:
                 addr, size, _ = head(prm)
-                out = self._answer(Dxl2, sid, self._imu()[:size])
+                if addr == (124 if two else 56):
+                    out = self._answer(proto, sid, self._imu()[:size])
             elif sid in self.servos and sid not in self.dead:
                 mem = self.servos[sid].mem
                 if inst == 2:
@@ -191,6 +199,8 @@ class SimRobot:
             else:
                 tgt[self.ctrl_of[k]] = d.qpos[self.qadr[k]]
         self.delay.command = tgt
+        if self.motor:                      # the physics obeys the P register, as a servo does
+            self.bam.model.actuator.kp = float(self.servos[self.ids[0]].mem[21])
         if self.shove:
             d.xfrc_applied[self.trunk, :3] = self.shove[0]
             self.shove = (self.shove[0], self.shove[1] - PHYS_DT) if self.shove[1] > PHYS_DT else None
@@ -242,10 +252,13 @@ def main():
     ap.add_argument("--pack", type=Path, required=True)
     ap.add_argument("--home", type=Path, required=True, help="folder that gets robot.yaml")
     ap.add_argument("--kind", choices=("xl330", "hd1910"), default="xl330")
+    ap.add_argument("--volts", type=float, default=7.4, help="servo supply, e.g. 6 behind a converter")
+    ap.add_argument("--motor", choices=("hd1910-feetech", "hd1910-luwu"), help="HD-1910 motor physics (default: XL330's)")
+    ap.add_argument("--imu", choices=("dxl", "feetech"), help="protocol of the IMU board (default: the servos')")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--view", action="store_true", help="show it in MuJoCo's window")
     a = ap.parse_args()
-    sim = SimRobot(json.loads((a.pack / "pack.json").read_text()), a.kind, a.seed)
+    sim = SimRobot(json.loads((a.pack / "pack.json").read_text()), a.kind, a.seed, vin=a.volts, motor=a.motor, imu=a.imu)
     a.home.mkdir(parents=True, exist_ok=True)
     config.save(a.home / "robot.yaml", sim.calibration())
     print(f"simulated robot on {sim.port}; calibration in {a.home / 'robot.yaml'}", flush=True)

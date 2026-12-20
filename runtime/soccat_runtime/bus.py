@@ -1,7 +1,7 @@
 """The servo bus: 16 servos and the IMU board on one 1 Mbit/s serial line.
 
 Two servo protocols: Dynamixel 2.0 (XL330) and Feetech STS (HD-1910). The IMU board (an LSM6DSV16X behind a small
-controller, as in Microduck) answers as Dynamixel id 200 in both cases. Register numbers: ROBOTIS' XL330 e-manual,
+controller, as in Microduck) is id 200 and speaks either protocol. Register numbers: ROBOTIS' XL330 e-manual,
 Feetech's STS memory table; the IMU block and the startup settings follow Pollen's microduck (Apache-2.0).
 """
 from __future__ import annotations
@@ -246,7 +246,8 @@ class ImuDecoder:
     """12-byte block: gyro xyz (int16, 17.5 mdps) and orientation quaternion xyz (half floats, w = the rest)."""
     GYRO = math.radians(0.0175)
 
-    def __init__(self, mount):
+    def __init__(self, mount, gyro_dps=0.0175):
+        self.unit = math.radians(gyro_dps)
         self.mount = np.asarray(mount, float)        # 3x3, sensor -> trunk
         self.R, self.samples, self.repeats, self.last = None, 0, 0, b""
 
@@ -256,7 +257,7 @@ class ImuDecoder:
         self.last = block
         if self.repeats >= 25:
             raise BusError("the IMU keeps sending the same sample (frozen)")
-        gyro = self.mount @ (np.frombuffer(block[:6], "<i2") * self.GYRO)
+        gyro = self.mount @ (np.frombuffer(block[:6], "<i2") * self.unit)
         if any(block[6:12]):
             v = np.frombuffer(block[6:12], "<f2").astype(float)
             n = float(v @ v)
@@ -285,7 +286,9 @@ class Body:
         self.zero = np.array([cal["zero_offsets"].get(i, 0.0) for i in self.ids], float)
         self.speed_unit = float(cal.get("hd1910_speed_steps", 1)) * TICK     # steps/s per count: 1 or 50
         self.gain_d = int(cal.get("d_gain", 0))
-        self.imu = ImuDecoder(cal["imu_mount"])
+        self.imu = ImuDecoder(cal["imu_mount"], cal.get("gyro_dps", 0.0175))
+        # where the IMU board keeps its block: 124 in Dynamixel's protocol, 56 (15 bytes: + counter, status, 0) in Feetech's
+        self.imu_at = (Sts, 56, 15) if cal.get("imu_protocol", "dxl") == "feetech" else (Dxl2, 124, 12)
         self.port, self.buf, self.health = Port(port), bytearray(), Health(temps=[0] * len(self.ids))
 
     # transactions
@@ -331,7 +334,7 @@ class Body:
         for i in ids or [*self.ids, *([IMU_ID] if self.has_imu else [])]:
             try:
                 if i == IMU_ID:
-                    self.get(i, 124, 12, 2, Dxl2)
+                    self.get(i, *self.imu_at[1:], 2, self.imu_at[0])
                 else:
                     self.get(i, *((0, 2) if self.kind == "xl330" else (3, 2)), tries=2)
                 found.append(i)
@@ -373,13 +376,18 @@ class Body:
             got = self._ask(Dxl2, Dxl2.sync_read(ids, 124, 12), ids, 12)
             imu = got.pop(IMU_ID, None)
         else:
-            imu = self._ask(Dxl2, Dxl2.read(IMU_ID, 124, 12), [IMU_ID], 12, 0.005).get(IMU_ID) if self.has_imu else None
+            proto, addr, n = self.imu_at
+            imu = self._ask(proto, proto.read(IMU_ID, addr, n), [IMU_ID], n, 0.005).get(IMU_ID) if self.has_imu else None
             got = self._ask(Sts, Sts.sync_read(self.ids, 56, 8), want, 8)
         missing = sorted(want - set(got))
         if missing:
             raise BusError(f"no answer from servo(s) {missing}")
         if self.has_imu and imu is None:
             raise BusError("no answer from the IMU")
+        if imu is not None and len(imu) == 15:
+            if imu[13] & 7:                          # bit 0 starting up, 1 no contact with its sensor, 2 self test
+                raise BusError(f"the IMU board reports trouble (status {imu[13]:#04x})")
+            imu = imu[:12]
         raw = b"".join(got[i] for i in self.ids)
         if xl:
             a = np.frombuffer(raw, np.dtype([("pwm", "<i2"), ("ma", "<i2"), ("vel", "<i4"), ("pos", "<i4")]))
