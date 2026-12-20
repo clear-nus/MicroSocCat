@@ -237,3 +237,24 @@ def test_setup_writes_the_trained_gains_and_fast_answers(packdir):
                                             ("head_pitch", [0, 1, 0], "DOWN")])
 def test_direction_words_match_robot_yaml(name, axis, word):
     assert word in cli.positive(name, axis)
+
+
+@pytest.mark.parametrize("before", ["verbosity=1\nconsole=both\noverlay_prefix=rk35xx\noverlays=i2c3-m0\n", "verbosity=1\n"])
+def test_setup_frees_the_serial_port_once(tmp_path, before):
+    import os
+    import subprocess
+    env, fake = tmp_path / "armbianEnv.txt", tmp_path / "bin"
+    env.write_text(before)
+    fake.mkdir()
+    (fake / "systemctl").write_text("#!/bin/sh\n")
+    (fake / "systemctl").chmod(0o755)
+
+    def go():
+        return subprocess.run(["sh", HERE / "free_serial.sh", "/dev/ttyS2", env], capture_output=True, text=True, check=True,
+                              env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"}).stdout
+    assert go().endswith("reboot\n")
+    got = dict(x.split("=", 1) for x in env.read_text().splitlines())
+    assert got["console"] == "display" and got["overlay_prefix"] == "rk3568" and "uart2-m0" in got["overlays"].split()
+    assert ("i2c3-m0" in before) == ("i2c3-m0" in got["overlays"])
+    assert got["verbosity"] == "1" and (tmp_path / "armbianEnv.txt.before-soccat").read_text() == before
+    assert "already" in go()

@@ -22,8 +22,8 @@ From the repository's root, with `soccat_rl` set up (`docs/setup.md`):
 alias soccat="uv run --project soccat_rl python runtime/soccat.py"
 ```
 
-Once per board. Flash a 64-bit Linux with Python 3.11 or later (Armbian Minimal for the Radxa Zero 3), enable the serial port
-the servos are on, add your ssh key (`ssh-copy-id`), then:
+Once per board. Flash a 64-bit Linux with Python 3.11 or later (Armbian Minimal for the Radxa Zero 3W) and add your ssh key
+(`ssh-copy-id`). `setup` also takes the system console off the servos' serial port on Armbian; restart the robot when it says so.
 
 ```bash
 soccat setup user@robot                  # --servo hd1910 for the Feetech servos, --port if it is not /dev/ttyS2

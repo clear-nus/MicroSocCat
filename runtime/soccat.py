@@ -218,12 +218,18 @@ def cmd_setup(a, h):
     h.send({"soccat_runtime": HERE / "soccat_runtime"}, f"{home}/soccat/app")
     unit = (HERE / "soccat.service").read_text().replace("@USER@", user).replace("@HOME@", home)
     h.run("cat > ~/soccat/soccat.service", unit.encode())
+    h.run("cat > ~/soccat/free_serial.sh", (HERE / "free_serial.sh").read_bytes())
     h.run("[ -e ~/soccat/robot.yaml ] || PYTHONPATH=$HOME/soccat/app:$HOME/soccat/lib python3 -c \"from soccat_runtime import config; "
           f"c=dict(config.DEFAULT); c['servo']=dict(c['servo'],kind='{a.servo}',port='{a.port}'); config.save('$HOME/soccat/robot.yaml', c)\"")
     print("installing the service (asks for the robot's sudo password if it has one) ...")
-    if h.tty(f"sudo sh -c 'usermod -aG dialout {user}; cp {home}/soccat/soccat.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable soccat'"):
+    if h.tty(f"sudo sh -c 'usermod -aG dialout {user}; cp {home}/soccat/soccat.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable soccat && "
+             f"sh {home}/soccat/free_serial.sh {shlex.quote(a.port)} > {home}/soccat/serial.log'"):
         sys.exit("the service was not installed")
     REMEMBER.write_text(a.host + "\n")
+    log = h.run("cat ~/soccat/serial.log")
+    print(log.removesuffix("reboot").strip())
+    if log.endswith("reboot"):
+        print(f"RESTART THE ROBOT NOW, before connecting servos:  ssh {h.name} sudo reboot")
     print(f"done. Serial port for the servos: {a.port} (must exist: " + h.run(f"ls {shlex.quote(a.port)} 2>&1 || true") + ").\n"
           "next: push a model, then set-id for each servo, then calibrate and doctor")
 
