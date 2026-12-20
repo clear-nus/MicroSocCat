@@ -1,0 +1,35 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>SoCCat</title>
+<style>
+:root{color-scheme:light dark;--line:#8886}
+body{font:15px system-ui;margin:0 auto;max-width:640px;padding:16px;display:grid;gap:14px}
+h1{font-size:20px;margin:0}button,input{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid var(--line)}
+.row{display:flex;gap:8px;flex-wrap:wrap}.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:330px}
+#stop{background:#c62828;color:#fff;border:0;font-weight:600}#msg{flex:1;min-width:180px}
+#say{min-height:1.4em;color:#c62828}pre{font-size:12px;white-space:pre-wrap;border-top:1px solid var(--line);padding-top:8px;margin:0}
+</style>
+<h1>SoCCat <span id="mode"></span></h1>
+<div class="row"><button id="stop" data-do="stop">Stop (stand still)</button>
+<button id="arm">Switch motors on</button><button data-do="disarm">Switch motors off</button></div>
+<div id="say" role="status"></div>
+<div class="row"><input id="msg" placeholder="Tell the robot something (needs the agent)" aria-label="Message"><button id="send">Send</button></div>
+<div class="pad">
+<button data-go='{"wz":0.6}'>&#8634; Turn</button><button data-go='{"vx":0.18}'>&#8593; Walk</button><button data-go='{"wz":-0.6}'>Turn &#8635;</button>
+<button data-do="sit">Sit</button><button data-go='{"vx":-0.12}'>&#8595; Back</button><button data-do="stand_up">Stand</button>
+<button data-do="wave">Wave</button></div>
+<small>Hold a direction to keep moving. Let go and it stands still.</small>
+<div id="info"></div><pre id="log"></pre>
+<script>
+const $=i=>document.getElementById(i);
+async function post(p,b={}){const r=await fetch('/'+p,{method:'POST',body:JSON.stringify(b)});const j=await r.json();$('say').textContent=j.error||'';return j}
+document.querySelectorAll('[data-do]').forEach(b=>b.onclick=()=>post(b.dataset.do));
+$('arm').onclick=()=>{if(confirm('Hold the robot or stand it on the floor, fingers clear. Switch the motors on?'))post('arm')};
+const send=()=>{if($('msg').value)post('utter',{text:$('msg').value});$('msg').value=''};
+$('send').onclick=send;$('msg').onkeydown=e=>{if(e.key=='Enter')send()};
+document.querySelectorAll('[data-go]').forEach(b=>{let t;const g=()=>post('command',{...JSON.parse(b.dataset.go),duration:0.6});
+b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);g();t=setInterval(g,250)};
+b.onpointerup=b.onpointercancel=()=>{if(t){clearInterval(t);t=0;post('stop')}}});
+setInterval(async()=>{try{const s=await(await fetch('/state')).json(),h=s.health,r=s.robot;
+$('mode').textContent='· '+(s.mode=='limp'?'motors off ('+s.limp_because+')':r.fallen?'fallen, getting up':s.mode=='on'?(r.posture=='sit'?'sitting':'standing / walking'):s.mode);
+$('info').textContent=`${h.volts} V · ${h.max_temp_c} °C · tilt ${r.tilt_deg}° · loop ${h.tick_ms.median} ms (worst ${h.tick_ms.max}) · model ${s.pack.name}`;
+$('log').textContent=s.recent_events.slice().reverse().join('\n')}catch{$('mode').textContent='· not reachable'}},400);
+</script>
