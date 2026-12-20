@@ -1,4 +1,5 @@
-# Per-robot calibration for one physical SoCCat. Written by tools/calibrate.
+# Build sheet for one physical SoCCat. The calibration the robot uses is ~/soccat/robot.yaml on the robot itself,
+# written by `runtime/soccat.py calibrate`; the offsets here are not read by anything.
 # Values below are placeholders until the robot is assembled.
 
 robot: soccat_01

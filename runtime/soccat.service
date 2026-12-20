@@ -1,0 +1,22 @@
+[Unit]
+Description=SoCCat control loop
+After=local-fs.target
+StartLimitIntervalSec=0
+
+[Service]
+User=@USER@
+SupplementaryGroups=dialout
+WorkingDirectory=@HOME@/soccat
+Environment=PYTHONPATH=@HOME@/soccat/app:@HOME@/soccat/lib PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 SOCCAT_HOME=@HOME@/soccat
+ExecStart=/usr/bin/python3 -m soccat_runtime run
+Restart=always
+RestartSec=2
+# the loop must get its 20 ms even while the camera or an update is busy
+Nice=-15
+OOMScoreAdjust=-900
+MemorySwapMax=0
+TimeoutStopSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

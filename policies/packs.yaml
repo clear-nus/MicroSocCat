@@ -21,5 +21,5 @@ packs:
 
   soccat-v15:
     path: policies/soccat-v15
-    robot: soccat             # v1.5: 16 joints, 69-D obs (67-D for sit-crouch and get-up)
-    description: SoCCat v1.5 all-in-one policy (walk, sit, get up, push) and the three policies it was taught by. Simulation only.
+    robot: soccat             # v1.5: 16 joints, 68-D obs (all-in-one: the older 69-D)
+    description: SoCCat v1.5 main policy (walk, sit, get up, push), stairs, kick, and the older policies they came from. Simulation only.
