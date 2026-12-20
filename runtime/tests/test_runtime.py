@@ -163,6 +163,23 @@ def test_look_and_raise_hand(robot):
         api.routes["raise_hand"]({"arm": "tail"})
 
 
+def test_head_is_not_turned_far_right_while_walking(robot):
+    robot.arm()                                     # the trained walker freezes with its head more than ~20 deg to the right
+    robot.go(3.0)
+    i = robot.pack.joints.index("neck_yaw")
+    robot.look(math.radians(-60), 0.0, 30)
+    robot.go(1.0)
+    assert robot.body.sent[-1][i] == pytest.approx(math.radians(-60), abs=0.01)      # standing: as asked
+    robot.command(0.15, 0, 0, 30)
+    robot.go(0.5)
+    assert robot.body.sent[-1][i] == pytest.approx(0.0, abs=0.01)
+    robot.go(1.0)
+    assert robot.body.sent[-1][i] == pytest.approx(control.HEAD_RIGHT_MAX, abs=0.01)
+    robot.look(math.radians(60), 0.0, 30)
+    robot.go(1.0)
+    assert robot.body.sent[-1][i] == pytest.approx(math.radians(60), abs=0.01)
+
+
 def test_link_loss_stops_motion_but_not_the_balance(robot):
     robot.arm()
     robot.go(2.5)
@@ -251,12 +268,30 @@ def test_guided_calibration_finds_the_scrambled_robot(packdir, tmp_path, monkeyp
         assert got["servo"]["hd1910_speed_steps"] == 1
 
 
+def answer(body, tries=10):
+    """A reading. Single ones may be missed, as the control loop allows; any other trouble is passed on."""
+    for k in range(tries):
+        try:
+            return body.read()
+        except BusError as e:
+            if "no answer" not in str(e) or k == tries - 1:
+                raise
+
+
+def answering(body, seconds=10.0):
+    """Wait until the simulated robot's thread is up: on a busy computer that takes longer than the bus retries."""
+    end = time.monotonic() + seconds
+    while len(body.scan()) < len(body.ids) + body.has_imu:
+        assert time.monotonic() < end, "the simulated robot does not answer"
+
+
 def test_setup_writes_the_trained_gains_and_fast_answers(packdir):
     pack = Pack(packdir)
     sim = sim_robot.SimRobot(pack.meta, "xl330")
     stop = threading.Event()
     threading.Thread(target=sim.run, args=(stop.is_set,), daemon=True).start()
     b = Body(**config.body_args(sim.calibration(), pack))
+    answering(b)
     b.setup()
     assert {b.get(i, 84, 2) for i in pack.servo_ids} == {400} and {b.get(i, 9, 1) for i in pack.servo_ids} == {0}
     b.close()
@@ -305,12 +340,13 @@ def test_imu_board_on_a_feetech_bus(packdir, imu):
     stop = threading.Event()
     threading.Thread(target=sim.run, args=(stop.is_set,), daemon=True).start()
     b = Body(**config.body_args(sim.calibration(), pack))
-    s = b.read()
+    answering(b)
+    s = answer(b)
     assert s.gravity[2] < -0.95 and abs(b.slow().volts - 6.0) < 0.11 and 200 in b.scan()
     if imu == "feetech":
         sim.imu_status = 2
         time.sleep(0.05)
         with pytest.raises(BusError, match="trouble"):
-            b.read()
+            answer(b)
     stop.set()
     b.close()

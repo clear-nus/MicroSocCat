@@ -21,6 +21,7 @@ FALL_COS, UP_COS = 0.5, math.cos(math.radians(25))
 GETUP_S = 30.0                  # give up and go limp
 MIN_SPEED, MIN_TURN = 0.11, 0.3     # the gait stands still for less
 IN_PLACE = ("sit", "stand_up", "wave", "raise_hand")      # these do not need it to stand up first
+HEAD_RIGHT_MAX, HEAD_START_S = -0.30, 0.6   # rad, s
 RAISE_S = 4.0
 UPPER = ("neck_yaw", "head_pitch", "left_shoulder_pitch", "left_shoulder_roll", "right_shoulder_pitch", "right_shoulder_roll")
 WAVE_S, WAVE_UP_S = 4.4, 1.2
@@ -65,6 +66,7 @@ class Robot:
         self.sensors: Sensors | None = None
         self.read_fails, self.total_fails = 0, 0
         self.cmd = np.zeros(3, np.float32)
+        self.go_t: float | None = None          # since when it has been told to move
         self.action: Action | None = None
         self.last_action_info: Action | None = None
         self.sit, self.stairs_mode = False, False
@@ -425,12 +427,16 @@ class Robot:
 
     def _upper(self, target, now):
         """Gestures: the head and arms slew (4 rad/s) to the asked pose and back; the policy keeps the legs."""
+        self.go_t = None if not self.cmd.any() else now if self.go_t is None else self.go_t
         active = bool(self.upper) and now < self.upper_until
         if not active and self.upper_now is None:
             return target
         goal = target[self.upper_idx].copy()
         if active:
             for n, v in self.upper.items():
+                if n == "neck_yaw" and self.go_t is not None:
+                    # the trained walker freezes with its head turned right: straight to get going, then at most 17 deg
+                    v = max(v, HEAD_RIGHT_MAX) if now - self.go_t > HEAD_START_S else 0.0
                 goal[UPPER.index(n)] = v
         cur = target[self.upper_idx].copy() if self.upper_now is None else self.upper_now
         step = 4.0 * self.dt
