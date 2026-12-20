@@ -43,6 +43,8 @@ class Api:
             "sit": lambda b: self.run(r.set_sit(True), b),
             "stand_up": lambda b: self.run(r.set_sit(False), b),
             "wave": lambda b: self.run(r.wave(b.get("arm", "right")), b),
+            "raise_hand": lambda b: self.run(r.raise_hand(b.get("arm", "right")), b),
+            "look": self.look,
             "kick": lambda b: self.refuse(NO_EYES) if b.get("id") else self.run(r.kick(), b),
             "stairs_mode": self.stairs,
             "upper_pose": self.upper,
@@ -52,9 +54,9 @@ class Api:
             "agent_note": lambda b: (r.log(f"agent: {str(b.get('text', ''))[:300]}"), {"ok": True})[1],
             "mic": self.set_mic,
             "reload": lambda b: self.reload(bool(b.get("give_up_bus"))),
-            **{k: lambda b: self.refuse(NO_EYES) for k in ("go_to_object", "push_object", "climb")},
+            **{k: lambda b: self.refuse(NO_EYES) for k in ("go_to_object", "push_object", "climb", "chase_ball")},
             **{k: lambda b, k=k: self.refuse(f"{k} only exists in the simulator") for k in
-               ("reset", "spawn", "remove", "clear", "move_object", "push", "lay_down", "steps", "pusher")},
+               ("reset", "spawn", "remove", "clear", "move_object", "push", "lay_down", "steps", "table", "ledge_guard", "pusher")},
             "free_play": lambda b: self.refuse("free play is not offered on the real robot") if b.get("enabled", True) else {"free_play": False},
             "mimic": lambda b: self.refuse("copying a person is not offered on the real robot yet") if b.get("on", True) else {"on": False},
         }
@@ -89,6 +91,11 @@ class Api:
     def upper(self, b):
         self.r.set_upper(b.get("pose") or {}, 1.0)
         return {"ok": True}
+
+    def look(self, b):
+        yaw, pitch, s = self.num(b, "yaw_deg", 0), self.num(b, "pitch_deg", 0), self.num(b, "seconds", 5)
+        self.r.look(math.radians(yaw), math.radians(pitch), s)
+        return {"look": {"neck_yaw": yaw, "head_pitch": pitch}, "seconds": s}
 
     def utter(self, b):
         text = str(b.get("text", "")).strip()[:300]

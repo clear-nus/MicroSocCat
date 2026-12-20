@@ -143,6 +143,26 @@ def test_arm_starts_from_the_present_pose_and_targets_stay_in_range(robot):
     assert (robot.body.sent[-1] <= robot.pack.high).all()
 
 
+def test_look_and_raise_hand(robot):
+    from soccat_runtime.api import Api
+    api = Api(robot, robot.pack)
+    robot.arm()
+    robot.go(3.0)
+    idx = {n: robot.pack.joints.index(n) for n in ("neck_yaw", "right_shoulder_pitch")}
+    api.routes["look"]({"yaw_deg": 20, "seconds": 2})
+    robot.go(1.0)
+    assert abs(robot.body.sent[-1][idx["neck_yaw"]] - math.radians(20)) < 0.01
+    robot.go(3.0)
+    assert abs(robot.body.sent[-1][idx["neck_yaw"]] - math.radians(20)) > 0.1
+    api.routes["raise_hand"]({"arm": "right"})
+    robot.go(2.0)
+    assert robot.body.sent[-1][idx["right_shoulder_pitch"]] > 2.0
+    robot.go(3.0)
+    assert robot.action is None and robot.body.sent[-1][idx["right_shoulder_pitch"]] < 1.0
+    with pytest.raises(control.Refused):
+        api.routes["raise_hand"]({"arm": "tail"})
+
+
 def test_link_loss_stops_motion_but_not_the_balance(robot):
     robot.arm()
     robot.go(2.5)
@@ -182,6 +202,7 @@ def test_guided_calibration_finds_the_scrambled_robot(packdir, tmp_path, monkeyp
     sim = sim_robot.SimRobot(pack.meta, kind, seed=5)
     q = np.zeros(16)
     pose = {"q": q, "tilt": 0.0}
+    reads, move = [0], []
 
     def step():
         d = sim.data
@@ -206,14 +227,17 @@ def test_guided_calibration_finds_the_scrambled_robot(packdir, tmp_path, monkeyp
         time.sleep(1.5 if text[0] == "1" else 0.6)
 
     def words(name, axis):
-        threading.Timer(0.7, lambda: pose["q"].__setitem__(pack.joints.index(name), 0.16)).start()
+        move.append((reads[0] + 45, pack.joints.index(name)))          # once its position at rest has been read
         return "up"
     monkeypatch.setattr("builtins.input", ask)
     monkeypatch.setattr(cli, "positive", words)
-    real, n = cli.Body.read, iter(range(10**9))
+    real = cli.Body.read
 
     def lossy(body):
-        if next(n) % 20 < 2:
+        reads[0] += 1
+        if move and reads[0] >= move[0][0]:
+            pose["q"][move.pop(0)[1]] = 0.16
+        if reads[0] % 20 < 2:
             raise cli.BusError("lost answer")
         return real(body)
     monkeypatch.setattr(cli.Body, "read", lossy)

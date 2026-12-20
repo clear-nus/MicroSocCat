@@ -20,6 +20,8 @@ READ_FAILS_MAX = 10             # 0.2 s without sensors: let go
 FALL_COS, UP_COS = 0.5, math.cos(math.radians(25))
 GETUP_S = 30.0                  # give up and go limp
 MIN_SPEED, MIN_TURN = 0.11, 0.3     # the gait stands still for less
+IN_PLACE = ("sit", "stand_up", "wave", "raise_hand")      # these do not need it to stand up first
+RAISE_S = 4.0
 UPPER = ("neck_yaw", "head_pitch", "left_shoulder_pitch", "left_shoulder_roll", "right_shoulder_pitch", "right_shoulder_roll")
 WAVE_S, WAVE_UP_S = 4.4, 1.2
 KICK_HOLD_S, KICK_S, KICK_AFTER_S = 0.4, 1.5, 1.0
@@ -250,6 +252,25 @@ class Robot:
         a.step = step
         return self.start(a)
 
+    def raise_hand(self, arm="right") -> Action:
+        if arm not in ("left", "right"):
+            raise Refused("arm must be left or right")
+        a = Action("raise_hand", {"arm": arm}, 10.0)
+
+        def step(now, t):
+            if t > RAISE_S:
+                return self._end("done", "arm raised and lowered")
+            up = min(max(min(t, RAISE_S - t) / WAVE_UP_S, 0.0), 1.0)
+            up = up * up * (3 - 2 * up)
+            self.set_upper({f"{arm}_shoulder_pitch": 2.3 * up, f"{arm}_shoulder_roll": 0.2 * up}, 0.2)
+            return 0, 0, 0
+        a.step = step
+        return self.start(a)
+
+    def look(self, yaw: float, pitch: float, seconds: float) -> dict:
+        """Point the head (rad; + = left, + = down) for a while, standing or walking."""
+        return self.set_upper({"neck_yaw": yaw, "head_pitch": pitch}, min(60.0, max(0.0, seconds)))
+
     def kick(self) -> Action:
         """The trained right-foot kick, where it stands: the ball must lie 6-10 cm ahead, 3-6 cm to the right."""
         if "kick" not in self.pack.policies:
@@ -356,16 +377,16 @@ class Robot:
         if self.mode != "on":
             return
         s, a = self.sensors, self.action
-        moving = self.action is not None and self.action.kind not in ("sit", "stand_up", "wave")
+        moving = self.action is not None and self.action.kind not in IN_PLACE
         if moving and now - self.contact > self.safety["link_timeout_s"]:
             self._end("failed", "lost contact with the laptop")
             self.log("link lost: standing still")
             a = None
         standing_up = False
         if a and not self.fallen:
-            if self.sit and a.kind not in ("sit", "stand_up", "wave"):      # asked to go somewhere: stand up first
+            if self.sit and a.kind not in IN_PLACE:      # asked to go somewhere: stand up first
                 self.sit, self.posture_t = False, now
-            standing_up = now - self.posture_t < 2.0 and a.kind not in ("sit", "stand_up", "wave")
+            standing_up = now - self.posture_t < 2.0 and a.kind not in IN_PLACE
             if standing_up:
                 a.t0 = now
             elif now - a.t0 > a.timeout:

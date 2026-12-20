@@ -64,8 +64,8 @@ version by itself if the new one does not start.
 ## API
 
 Same names and shapes as the playground (`soccat_rl/playground/api.py`), so the agent and scripts drive both: `GET /state`;
-`POST /command /walk_to /turn /stop /sit /stand_up /wave /kick /stairs_mode /upper_pose /say /utter`, plus `/arm`, `/disarm`,
-`/heartbeat` and `GET /joints`. Add `"wait": true` to wait for the end. What needs eyes (`go_to_object`, `push_object`, `climb`)
+`POST /command /walk_to /turn /stop /sit /stand_up /wave /raise_hand /look /kick /stairs_mode /upper_pose /say /utter`, plus `/arm`, `/disarm`,
+`/heartbeat` and `GET /joints`. Add `"wait": true` to wait for the end. What needs eyes (`go_to_object`, `push_object`, `chase_ball`, `climb`)
 answers with an error.
 
 `/walk_to` counts its own steps: distance is estimated from the asked speed, heading comes from the IMU. `/kick` kicks where it
