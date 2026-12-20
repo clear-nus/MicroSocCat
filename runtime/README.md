@@ -93,7 +93,8 @@ uv run --project soccat_rl --with pytest pytest runtime/tests
 - With a 6 V converter (`--bus-volts 6`) the servos cannot tell how full the battery is: nothing warns before it is empty.
 - Getting up at 6 V. The models were trained for a battery straight on the servos (6.5-8.2 V). In simulation, from the floor with the
   motors just switched on, they get up within 15 s in 14 of 20 tries with HD-1910s at 6 V (18 of 20 at 7.4 V) and in 3 of 10 with
-  XL330s (9 of 10). Walking, turning and sitting work at 6 V, walking about a fifth slower.
+  XL330s (9 of 10). Walking, turning and sitting work at 6 V: asked for
+  0.20 m/s, HD-1910s walk 0.15-0.18 (the same as at 7.4 V) and XL330s 0.16 (0.19 at 7.4 V).
 - Sitting on the rump: the tilt alone does not show it, so the robot would not know it is down.
 
 ## Files
