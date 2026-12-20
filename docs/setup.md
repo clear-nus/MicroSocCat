@@ -71,7 +71,7 @@ uv run python playground/run.py                  # then open http://127.0.0.1:80
 uv run python playground/run.py --viewer native  # or MuJoCo's own window
 ```
 
-`v15-all-in-one` is already selected; use the sidebar to walk, sit, push or lay the robot down. Everything it can do is in `soccat_rl/playground/README.md`.
+`v15-unasked` is already selected; use the sidebar to walk, sit, push, kick, climb or lay the robot down. Everything it can do is in `soccat_rl/playground/README.md`.
 
 **Typed commands** (optional) use a small language model on the CPU. You need `cmake`, a C++ compiler and a 1.2 GB download. The `llm` folder goes **next to** your `soccat` checkout (or set `SOCCAT_LLM_DIR`). From the folder that contains `soccat`:
 

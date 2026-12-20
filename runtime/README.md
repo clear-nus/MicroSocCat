@@ -28,7 +28,7 @@ Once per board. Flash a 64-bit Linux with Python 3.11 or later (Armbian Minimal 
 ```bash
 soccat setup user@robot                  # --port if the servos are not on /dev/ttyS2
 #   our build (wiring diagram v0.3):  soccat setup user@robot --servo hd1910 --bus-volts 6
-soccat push --main walk.onnx --stairs stairs.onnx --kick kick.onnx
+soccat push --main policies/soccat-v15/main.onnx --stairs policies/soccat-v15/stairs.onnx --kick policies/soccat-v15/kick.onnx
 ```
 
 Once per build:

@@ -12,6 +12,95 @@
   "description": "SoCCat v1.5 policies. Simulation only: none has run on the real robot.",
   "policies": [
     {
+      "file": "main.onnx",
+      "name": "v15-unasked",
+      "obs_len": 69,
+      "kind": "perpetual",
+      "entry_pose": "lying, sitting or standing",
+      "description": "The main model: walks, turns, crouch-sits, pushes crates and gets up after a fall without being told. Trained on rewards on top of its teachers. Simulation (playground, 3 seeds): 30 s each without a fall walking, backing, turning and side-stepping; dropped in fully random poses it stands again in 36 of 42 tries (all-in-one: 34). Weak: asked for 0.10 m/s sideways it stands still (0.20 works); backwards it turns or crawls; it veers right when told to walk straight; a 6 N shove while walking usually knocks it over.",
+      "command": {
+        "encoding": "constant",
+        "idle": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "twist": "[vx, vy, wz]; use vx -0.15..0.25, vy +-0.1 m/s, wz +-0.85 rad/s",
+        "head": "head_pose (4): zeros",
+        "body": "body[0] = sit flag (1 = crouch-sit, 0 = stand up / walk); rest zeros. No get-up flag",
+        "clock": "[sin, cos] of the gait phase, period as in ref_gait.npz"
+      },
+      "duration_s": null,
+      "slot": "walk",
+      "training": {
+        "repo": "checkpoint214159/soccat_rl",
+        "script": "scripts/soccat_combine_rl.py",
+        "seed": 1,
+        "checkpoint": 1000,
+        "checkpoint_sha256": "f1172696d3d42ab4504f66b2c67d1f08a95d4e16ecc7b377059613ec46daa7ad"
+      },
+      "sha256": "0132c4c0178eff110d0218383f3e109314247fa08716de3f45c839d90fe5ff53"
+    },
+    {
+      "file": "stairs.onnx",
+      "name": "v15-stairs",
+      "obs_len": 69,
+      "kind": "perpetual",
+      "entry_pose": "standing",
+      "description": "Walks over steps; swapped in for that only. Simulation: climbs 8 mm steps, sometimes 10 mm, not 12 mm. Does not sit or get up and hardly walks backwards.",
+      "command": {
+        "encoding": "constant",
+        "idle": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "twist": "[vx, vy, wz]; use vx -0.15..0.25, vy +-0.1 m/s, wz +-0.85 rad/s",
+        "head": "head_pose (4): zeros",
+        "body": "body_pose (6): zeros",
+        "clock": "[sin, cos] of the gait phase, period as in ref_gait.npz"
+      },
+      "duration_s": null,
+      "slot": "walk",
+      "training": {
+        "repo": "checkpoint214159/soccat_rl",
+        "task_id": "Mjlab-Velocity-Stairs-SoCCat-V15",
+        "seed": 1,
+        "checkpoint": 12248,
+        "checkpoint_sha256": "2b3596d652a1d77f95e0fb4d5af836056bb00a8f3937552ae7e35ccb2758bab7"
+      },
+      "sha256": "cb9f1e6aa3ae4fe30e92ce6d90fe2e6464288131506496f1ea8cd352902f123f"
+    },
+    {
+      "file": "kick.onnx",
+      "name": "v15-kick",
+      "obs_len": 67,
+      "kind": "episodic",
+      "entry_pose": "standing",
+      "description": "Kicks a ball lying 6-10 cm ahead and 3-6 cm to the right with the right foot; mirrored by the playground for the left. Simulation (playground lines it up first): 10 of 10 balls moved 2-4 m without a fall.",
+      "command": {
+        "encoding": "constant",
+        "idle": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "twist": "zeros",
+        "head": "zeros",
+        "body": "zeros"
+      },
+      "duration_s": null,
+      "slot": "kick",
+      "training": {
+        "repo": "checkpoint214159/soccat_rl",
+        "task_id": "Mjlab-BallKick-Flat-SoCCat-V15",
+        "seed": 1,
+        "checkpoint": 2000,
+        "checkpoint_sha256": "d8f68c4bb6d114abfe2150b6cbcfc2e2bf8f8dbd35eeba751a344bd99d5c7502"
+      },
+      "sha256": "3708c23409b9856e4774dff18de04daccd0d3f4da3243697d3bf63dea236a94d"
+    },
+    {
       "file": "all-in-one.onnx",
       "name": "v15-all-in-one",
       "obs_len": 69,
