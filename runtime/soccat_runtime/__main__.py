@@ -147,11 +147,21 @@ def cmd_calibrate(a):
         sys.exit(f"these do not answer: {missing}. Fix the wiring or ids first.")
     body.torque(False)
 
+    def read():
+        """One lost answer must not throw away the joints already done."""
+        for left in range(9, -1, -1):
+            try:
+                return body.read()
+            except BusError:
+                if not left:
+                    raise
+                time.sleep(0.02)
+
     def still():
         while True:
             pos, g = [], []
             for _ in range(25):
-                s = body.read()
+                s = read()
                 pos.append(s.pos)
                 g.append(s.gravity)
                 time.sleep(0.02)
@@ -168,7 +178,7 @@ def cmd_calibrate(a):
         print(f"   {n} (servo {i}): {words} ", end="", flush=True)
         start, last, ds, vint, t0 = still()[0], None, 0.0, 0.0, time.monotonic()
         while True:
-            s = body.read()
+            s = read()
             now = time.monotonic()
             if last is not None:
                 vint += float(s.vel[k]) * (now - last)

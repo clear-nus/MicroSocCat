@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "model_api": 1,
-  "obs_len": 69,
+  "obs_len": 68,
   "action_len": 16,
   "robot": {
     "model": "soccat",
@@ -14,7 +14,7 @@
     {
       "file": "main.onnx",
       "name": "v15-unasked",
-      "obs_len": 69,
+      "obs_len": 68,
       "kind": "perpetual",
       "entry_pose": "lying, sitting or standing",
       "description": "The main model: walks, turns, crouch-sits, pushes crates and gets up after a fall without being told. Trained on rewards on top of its teachers. Simulation (playground, 3 seeds): 30 s each without a fall walking, backing, turning and side-stepping; dropped in fully random poses it stands again in 36 of 42 tries (all-in-one: 34). Weak: asked for 0.10 m/s sideways it stands still (0.20 works); backwards it turns or crawls; it veers right when told to walk straight; a 6 N shove while walking usually knocks it over.",
@@ -26,9 +26,10 @@
           0.0
         ],
         "twist": "[vx, vy, wz]; use vx -0.15..0.25, vy +-0.1 m/s, wz +-0.85 rad/s",
-        "head": "head_pose (4): zeros",
-        "body": "body[0] = sit flag (1 = crouch-sit, 0 = stand up / walk); rest zeros. No get-up flag",
-        "clock": "[sin, cos] of the gait phase, period as in ref_gait.npz"
+        "head": "head_pose (2): zeros",
+        "body": "body_pose (6): zeros",
+        "clock": "[sin, cos] of the gait phase, always running, period as in ref_gait.npz",
+        "posture": "sit flag: 1 = crouch-sit, 0 = stand up / walk"
       },
       "duration_s": null,
       "slot": "walk",
@@ -39,12 +40,12 @@
         "checkpoint": 1000,
         "checkpoint_sha256": "f1172696d3d42ab4504f66b2c67d1f08a95d4e16ecc7b377059613ec46daa7ad"
       },
-      "sha256": "0132c4c0178eff110d0218383f3e109314247fa08716de3f45c839d90fe5ff53"
+      "sha256": "cd05700fda500241ee76acb6e02a3f1d671d0e830d4332d41422781d594d0549"
     },
     {
       "file": "stairs.onnx",
       "name": "v15-stairs",
-      "obs_len": 69,
+      "obs_len": 68,
       "kind": "perpetual",
       "entry_pose": "standing",
       "description": "Walks over steps; swapped in for that only. Simulation: climbs 8 mm steps, sometimes 10 mm, not 12 mm. Does not sit or get up and hardly walks backwards.",
@@ -56,9 +57,10 @@
           0.0
         ],
         "twist": "[vx, vy, wz]; use vx -0.15..0.25, vy +-0.1 m/s, wz +-0.85 rad/s",
-        "head": "head_pose (4): zeros",
+        "head": "head_pose (2): zeros",
         "body": "body_pose (6): zeros",
-        "clock": "[sin, cos] of the gait phase, period as in ref_gait.npz"
+        "clock": "[sin, cos] of the gait phase, always running, period as in ref_gait.npz",
+        "posture": "zero"
       },
       "duration_s": null,
       "slot": "walk",
@@ -69,12 +71,12 @@
         "checkpoint": 12248,
         "checkpoint_sha256": "2b3596d652a1d77f95e0fb4d5af836056bb00a8f3937552ae7e35ccb2758bab7"
       },
-      "sha256": "cb9f1e6aa3ae4fe30e92ce6d90fe2e6464288131506496f1ea8cd352902f123f"
+      "sha256": "e8dca0d216661f39f0ce95c168319dcd9e488106a31e61e175d54f5126791dc3"
     },
     {
       "file": "kick.onnx",
       "name": "v15-kick",
-      "obs_len": 67,
+      "obs_len": 68,
       "kind": "episodic",
       "entry_pose": "standing",
       "description": "Kicks a ball lying 6-10 cm ahead and 3-6 cm to the right with the right foot; mirrored by the playground for the left. Simulation (playground lines it up first): 10 of 10 balls moved 2-4 m without a fall.",
@@ -86,8 +88,10 @@
           0.0
         ],
         "twist": "zeros",
-        "head": "zeros",
-        "body": "zeros"
+        "head": "head_pose (2): zeros",
+        "body": "body_pose (6): zeros",
+        "posture": "zero",
+        "clock": "[sin, cos] of the gait phase, always running, period as in ref_gait.npz"
       },
       "duration_s": null,
       "slot": "kick",
@@ -98,7 +102,7 @@
         "checkpoint": 2000,
         "checkpoint_sha256": "d8f68c4bb6d114abfe2150b6cbcfc2e2bf8f8dbd35eeba751a344bd99d5c7502"
       },
-      "sha256": "3708c23409b9856e4774dff18de04daccd0d3f4da3243697d3bf63dea236a94d"
+      "sha256": "a119b4bfda89d91e66522d3d18b02abf8285a57eb4c93fbd62d3a4706e1f3a9c"
     },
     {
       "file": "all-in-one.onnx",
@@ -135,7 +139,7 @@
     {
       "file": "walk-quiet.onnx",
       "name": "v15-walk-quiet",
-      "obs_len": 69,
+      "obs_len": 68,
       "kind": "perpetual",
       "entry_pose": "standing",
       "description": "Walks and turns with the arms within 1-5 deg of rest. Teacher of all-in-one.",
@@ -147,9 +151,10 @@
           0.0
         ],
         "twist": "[vx, vy, wz]; use vx -0.15..0.25, vy +-0.1 m/s, wz +-0.85 rad/s",
-        "head": "head_pose (4): zeros",
+        "head": "head_pose (2): zeros",
         "body": "body_pose (6): zeros",
-        "clock": "[sin, cos] of the gait phase"
+        "clock": "[sin, cos] of the gait phase, always running, period as in ref_gait.npz",
+        "posture": "zero"
       },
       "duration_s": null,
       "slot": "walk",
@@ -160,12 +165,12 @@
         "checkpoint": 5498,
         "checkpoint_sha256": "381bdcea92535e69422e4f016429bce3fc73b327cc083241a19be50ca9c43192"
       },
-      "sha256": "34723a9fb7fba8cea354f093837505fd8ee7a652426299dffe88e3a97005c0ce"
+      "sha256": "9fb57f6bf850a48bc66fd45bc97b4cedcb27cdc247cfe8e570d68714573c1131"
     },
     {
       "file": "sit-crouch.onnx",
       "name": "v15-sitcrouch",
-      "obs_len": 67,
+      "obs_len": 68,
       "kind": "perpetual",
       "entry_pose": "standing or crouch sit",
       "description": "Sits down in a crouch and stands up again. Teacher of all-in-one.",
@@ -176,9 +181,11 @@
           0.0,
           0.0
         ],
-        "twist": "twist[0] = 1 sit, 0 stand; rest zeros",
-        "head": "zeros",
-        "body": "zeros"
+        "twist": "zeros",
+        "head": "head_pose (2): zeros",
+        "body": "body_pose (6): zeros",
+        "posture": "sit flag: 1 = crouch-sit, 0 = stand up / walk",
+        "clock": "[sin, cos] of the gait phase, always running, period as in ref_gait.npz"
       },
       "duration_s": null,
       "slot": "sit",
@@ -189,12 +196,12 @@
         "checkpoint": 2999,
         "checkpoint_sha256": "f6a4f5410be04a7eeee1adb1a07f27d99d97ff8381c6b2913a3a47767a165b7d"
       },
-      "sha256": "85ca2f2ecc2730ceaec024b7f38f0b52fd19f6da21ebdb3c237d2cfe45e1557d"
+      "sha256": "757ee6888e69f21158dac2d93eecac1697e07759617ecddbb76e3988e9fabbb9"
     },
     {
       "file": "get-up.onnx",
       "name": "v15-getup",
-      "obs_len": 67,
+      "obs_len": 68,
       "kind": "episodic",
       "entry_pose": "lying",
       "description": "Gets up from front, back, side or rump and stands. 64/64 on the full-body model. Floor forces in simulation: head about 40 N, arms about 60-66 N. Teacher of all-in-one.",
@@ -206,8 +213,10 @@
           0.0
         ],
         "twist": "zeros",
-        "head": "zeros",
-        "body": "zeros"
+        "head": "head_pose (2): zeros",
+        "body": "body_pose (6): zeros",
+        "posture": "zero",
+        "clock": "[sin, cos] of the gait phase, always running, period as in ref_gait.npz"
       },
       "duration_s": null,
       "slot": "stand_up",
@@ -218,7 +227,7 @@
         "checkpoint": 2498,
         "checkpoint_sha256": "af3e6cf987bbc1fe67bab5b84e32b955ecc0776bb1e9873b1130bda2a81a288a"
       },
-      "sha256": "303ac81a5c1afa88856035071ccc5a816d8a1c8f8dd85cd1d313ea04c53af00b"
+      "sha256": "2f572cb9a9cd23cfb7639145e115879b34872180e69294dd2e1e61565e811c92"
     }
   ]
 }

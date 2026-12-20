@@ -210,6 +210,13 @@ def test_guided_calibration_finds_the_scrambled_robot(packdir, tmp_path, monkeyp
         return "up"
     monkeypatch.setattr("builtins.input", ask)
     monkeypatch.setattr(cli, "positive", words)
+    real, n = cli.Body.read, iter(range(10**9))
+
+    def lossy(body):
+        if next(n) % 20 < 2:
+            raise cli.BusError("lost answer")
+        return real(body)
+    monkeypatch.setattr(cli.Body, "read", lossy)
     cli.cmd_calibrate(type("A", (), {"pack": packdir, "config": path}))
     stop.set()
     got = config.load(path)

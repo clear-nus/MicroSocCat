@@ -49,7 +49,7 @@ def rl_dir() -> Path:
 
 
 # -- pack ------------------------------------------------------------------------------------------------
-NAMES = {"command": ("twist", 3), "head_command": ("head_pose", 4), "body_command": ("body_pose", 6),
+NAMES = {"command": ("twist", 3), "head_command": ("head_pose", 2), "posture": ("posture", 1), "body_command": ("body_pose", 6),
          "base_ang_vel": ("base_ang_vel", 3), "projected_gravity": ("projected_gravity", 3), "gait_clock": ("gait_clock", 2)}
 LIMITS = {"vx": [-0.15, 0.25], "vy": [-0.1, 0.1], "wz": [-0.85, 0.85]}
 
