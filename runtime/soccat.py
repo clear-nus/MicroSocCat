@@ -101,6 +101,31 @@ def describe(path: Path, spec, period: float) -> dict:
     return d
 
 
+def one_sided(path: Path) -> bool:
+    """Does the manifest next to the model say it is better on one side (and should be mirrored on the other)?"""
+    f = path.parent / "manifest.json"
+    if not f.exists():
+        return False
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    return any(p.get("one_sided") and p.get("sha256") == sha for p in json.loads(f.read_text()).get("policies", []))
+
+
+def mirror_table(spec, rl: Path, obs: list) -> dict:
+    """How the inputs and joint offsets change under a left-right mirror: training's own tables, for pack.json."""
+    import mujoco
+    sys.path.insert(0, str(rl / "src"))
+    s = importlib.util.spec_from_file_location("soccat_symmetry", rl / "src/mjlab_microduck/tasks/symmetry.py")
+    m = importlib.util.module_from_spec(s)
+    sys.modules["soccat_symmetry"] = m
+    s.loader.exec_module(m)
+    joints, joint_sign = m.joint_mirror(mujoco.MjModel.from_xml_path(str(spec.scene_xml)), list(spec.joint_names))
+    order, sign = m.obs_mirror(len(joints), joints, joint_sign, spec.command)
+    blocks = ["base_ang_vel", "projected_gravity", "joint_pos", "joint_vel", "actions", *(b.name for b in spec.command)]
+    if [n for n, _ in obs] != blocks:
+        sys.exit(f"cannot mirror this model: its inputs are {[n for n, _ in obs]}, the mirror is for {blocks}")
+    return {"obs": list(order), "obs_sign": list(sign), "joints": list(joints), "joint_sign": list(joint_sign)}
+
+
 def load_spec(version="v1.5"):
     import yaml
     rl = rl_dir()
@@ -125,6 +150,8 @@ def build_pack(out: Path, name: str, roles: dict[str, Path]) -> Path:
         shutil.copyfile(p, out / f)
         pol[f], files[role] = describe(p, spec, period), f
         pol[f]["source_file"] = p.name
+        if one_sided(p):
+            pol[f]["mirror"] = mirror_table(spec, rl, pol[f]["obs"])
     digest = hashlib.sha256("".join(pol[f]["sha256"] for f in files.values()).encode()).hexdigest()[:8]
     meta = {"format": 1, "name": name, "version": f"{dt.datetime.now(dt.timezone.utc):%Y%m%d-%H%M%S}-{digest}",
             "robot": {"model": "soccat", "version": spec.model_version, "control_hz": spec.control_hz, "xl330_p_gain": spec.kp_fw,

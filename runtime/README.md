@@ -71,6 +71,11 @@ answers with an error.
 `/walk_to` counts its own steps: distance is estimated from the asked speed, heading comes from the IMU. `/kick` kicks where it
 stands; the ball must lie 6-10 cm ahead and 3-6 cm to the right.
 
+The main model is lopsided: as trained it slides when it waves its right arm, freezes when told to step left or to walk with its
+head turned right. For those the runtime runs it as its own mirror image; the table is in the pack when `manifest.json` next to
+the model says `one_sided`. Packs built before this have no table: rebuild them. Told to walk without turning, it also steers back
+to the heading it had, from the IMU, so it curves as much as the IMU's heading drifts. Both are checked in simulation only.
+
 ## Without a robot
 
 ```bash

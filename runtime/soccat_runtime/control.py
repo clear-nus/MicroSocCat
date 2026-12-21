@@ -22,6 +22,9 @@ GETUP_S = 30.0                  # give up and go limp
 MIN_SPEED, MIN_TURN = 0.11, 0.3     # the gait stands still for less
 IN_PLACE = ("sit", "stand_up", "wave", "raise_hand")      # these do not need it to stand up first
 HEAD_RIGHT_MAX, HEAD_START_S = -0.30, 0.6   # rad, s
+# told to walk without turning, it steers back to the way it faced (alone the walker curves 2-4 deg/s)
+HOLD_P, HOLD_I, HOLD_MAX = 1.5, 0.5, 0.4                # rad/s per rad, per rad s; rad/s at most
+HOLD_SETTLE_S, HOLD_LET_GO = 0.3, math.radians(60)      # wait after a turn; turned further than this by hand: take the new heading
 RAISE_S = 4.0
 UPPER = ("neck_yaw", "head_pitch", "left_shoulder_pitch", "left_shoulder_roll", "right_shoulder_pitch", "right_shoulder_roll")
 WAVE_S, WAVE_UP_S = 4.4, 1.2
@@ -67,6 +70,7 @@ class Robot:
         self.read_fails, self.total_fails = 0, 0
         self.cmd = np.zeros(3, np.float32)
         self.go_t: float | None = None          # since when it has been told to move
+        self.hold: list | None = None           # [since, heading or None, summed error] while told to walk straight
         self.action: Action | None = None
         self.last_action_info: Action | None = None
         self.sit, self.stairs_mode = False, False
@@ -163,6 +167,8 @@ class Robot:
     def _end(self, status, message=""):
         a, self.action = self.action, None
         self.cmd[:] = 0
+        if a.kind in ("wave", "raise_hand"):                     # cut short, the arm comes down
+            self.upper = {n: v for n, v in self.upper.items() if not n.startswith(a.params["arm"])}
         a.finish(status, message)
         self.last_action_info = a
         self.log(f"{a.kind}: {a.status} {a.message}".rstrip())
@@ -419,11 +425,48 @@ class Robot:
             if p is not self.driving:
                 p.take_over(self.driving)
                 self.driving = p
-            offsets = p.act(*sensed, self.cmd, sit=self.sit, dt=self.dt)
+            if p.mirror is not None:
+                p.mirrored = self._pick_side(p.mirrored, now)
+            offsets = p.act(*sensed, self._hold_heading(now), sit=self.sit, dt=self.dt)
         self._send(self._upper(self.pack.default + offsets, now))
         yaw, v = self.yaw, self.cmd[:2] * (self.gain["vx"], self.gain["vy"])
         if np.hypot(*self.cmd[:2]) >= 0.1:
             self.xy += np.array([math.cos(yaw) * v[0] - math.sin(yaw) * v[1], math.sin(yaw) * v[0] + math.cos(yaw) * v[1]]) * self.dt
+
+    # these two do the same as the playground's (soccat_rl/playground/sim.py)
+    def _pick_side(self, mirrored: bool, now) -> bool:
+        """Run the walker as its own mirror image? As trained it freezes when told to step left or to walk with its head
+        turned right, and slides 6-12 cm when it waves its right arm; the other side of each is fine."""
+        if self.fallen or self.sit or now - self.posture_t < 2.0:
+            return False
+        want = self.upper if now < self.upper_until else {}
+        if not self.cmd.any():                                   # standing: the raised arm decides
+            arm = want.get("right_shoulder_pitch", 0.0) - want.get("left_shoulder_pitch", 0.0)
+            return arm > 0 if abs(arm) > 0.1 else mirrored
+        if abs(self.cmd[1]) > 0.03 and abs(self.cmd[0]) < 0.05:
+            return bool(self.cmd[1] > 0)
+        yaw = want.get("neck_yaw", 0.0)
+        return yaw < 0 if abs(yaw) > 0.1 else mirrored           # nothing one-sided asked for: no needless switching
+
+    def _hold_heading(self, now) -> np.ndarray:
+        """What the walker is told: the command, plus steering back to the held heading when that asks for no turn."""
+        plain = self.action is None or self.action.kind == "command"
+        if not (plain and self.cmd[:2].any() and self.cmd[2] == 0):
+            self.hold = None if plain and not self.cmd.any() else [now, None, 0.0]
+            return self.cmd
+        if self.hold is None:                                    # from standing: the way it faces now
+            self.hold = [now, self.yaw, 0.0]
+        since, held, total = self.hold
+        if held is None:                                         # straight after a turn
+            if now - since < HOLD_SETTLE_S:
+                return self.cmd
+            held = self.yaw
+        e = wrap(held - self.yaw)
+        if abs(e) > HOLD_LET_GO:
+            held, e, total = self.yaw, 0.0, 0.0
+        total = float(np.clip(total + e * self.dt, -0.4, 0.4))
+        self.hold = [since, held, total]
+        return np.array([self.cmd[0], self.cmd[1], np.clip(HOLD_P * e + HOLD_I * total, -HOLD_MAX, HOLD_MAX)], np.float32)
 
     def _upper(self, target, now):
         """Gestures: the head and arms slew (4 rad/s) to the asked pose and back; the policy keeps the legs."""
@@ -434,9 +477,11 @@ class Robot:
         goal = target[self.upper_idx].copy()
         if active:
             for n, v in self.upper.items():
-                if n == "neck_yaw" and self.go_t is not None:
+                side = -1.0 if self.driving.mirrored else 1.0
+                if n == "neck_yaw" and self.go_t is not None and side * v < -0.1:
                     # the trained walker freezes with its head turned right: straight to get going, then at most 17 deg
-                    v = max(v, HEAD_RIGHT_MAX) if now - self.go_t > HEAD_START_S else 0.0
+                    # (_pick_side avoids this by mirroring it, if the pack has the table and no sidestep needs the other side)
+                    v = side * max(side * v, HEAD_RIGHT_MAX) if now - self.go_t > HEAD_START_S else 0.0
                 goal[UPPER.index(n)] = v
         cur = target[self.upper_idx].copy() if self.upper_now is None else self.upper_now
         step = 4.0 * self.dt

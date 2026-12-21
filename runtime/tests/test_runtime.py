@@ -180,6 +180,82 @@ def test_head_is_not_turned_far_right_while_walking(robot):
     assert robot.body.sent[-1][i] == pytest.approx(math.radians(60), abs=0.01)
 
 
+@pytest.fixture(scope="session")
+def mirror_pack(tmp_path_factory):
+    return soccat.build_pack(tmp_path_factory.mktemp("m") / "pack", "m", {"main": HERE.parent / "policies/soccat-v15/main.onnx"})
+
+
+@pytest.fixture
+def lopsided(mirror_pack):
+    pack, t = Pack(mirror_pack), [100.0]
+    r = control.Robot(FakeBody(pack), pack, *config.limits(config.DEFAULT), clock=lambda: t[0])
+
+    def run(seconds):
+        for _ in range(round(seconds / r.dt)):
+            t[0] += r.dt
+            r.touch()
+            r.tick()
+    r.go = run
+    run(0.1)
+    r.arm()
+    r.go(3.0)
+    return r
+
+
+def test_mirror_table_is_a_mirror(mirror_pack, packdir):
+    assert Pack(packdir).policies["main"].mirror is None            # only for a model the manifest calls one_sided
+    pack = Pack(mirror_pack)
+    order, sign, joints, joint_sign = pack.policies["main"].mirror
+    assert (order[order] == np.arange(68)).all() and (sign[order] * sign == 1).all()
+    names = pack.joints
+    assert names[joints[names.index("left_knee")]] == "right_knee" and joints[names.index("neck_yaw")] == names.index("neck_yaw")
+    assert np.allclose(pack.default[joints] * joint_sign, pack.default, atol=1e-3)
+    m = json.loads((mirror_pack / "pack.json").read_text())["policies"]["main.onnx"]
+    m["mirror"]["obs"][0] = 5
+    from soccat_runtime.pack import Policy
+    with pytest.raises(PackError, match="mirror"):
+        Policy(mirror_pack / "main.onnx", m, 16)
+
+
+def test_mirrored_on_the_weak_side(lopsided):
+    r = lopsided
+    for ask, want in ((lambda: r.wave("right"), True), (lambda: r.wave("left"), False), (lambda: r.command(0, 0.1, 0, 5), True),
+                      (lambda: r.command(0, -0.1, 0, 5), False)):
+        ask()
+        r.go(1.0)
+        assert r.main.mirrored is want
+    r.look(math.radians(-40), 0.0, 30)
+    r.command(0.15, 0, 0, 30)
+    r.go(1.0)
+    assert r.main.mirrored and r.body.sent[-1][r.pack.joints.index("neck_yaw")] == pytest.approx(math.radians(-40), abs=0.01)
+
+
+def test_holds_its_heading_when_told_to_walk_straight(robot):
+    robot.arm()
+    robot.go(3.0)
+    told, act = [], robot.main.act
+    robot.main.act = lambda *a, **k: (told.append(float(a[4][2])), act(*a, **k))[1]
+
+    def face(deg):
+        robot.body.s = Sensors(*[getattr(robot.body.s, f) for f in ("pos", "vel", "gyro", "gravity")], math.radians(deg))
+    face(170)
+    robot.command(0.15, 0, 0, 30)
+    robot.go(0.1)
+    assert told[-1] == 0
+    face(-175)                              # 15 deg to the left, through 180: steer right
+    robot.go(0.1)
+    assert -0.45 < told[-1] < -0.3 and robot.cmd[2] == 0
+    face(-60)                               # turned round by hand: keeps that
+    robot.go(0.1)
+    assert told[-1] == 0
+    robot.command(0.15, 0, 0.5, 30)
+    robot.go(0.1)
+    assert told[-1] == 0.5                  # asked to turn: left alone
+    robot.stop()
+    robot.go(0.1)
+    assert told[-1] == 0
+
+
 def test_link_loss_stops_motion_but_not_the_balance(robot):
     robot.arm()
     robot.go(2.5)

@@ -40,6 +40,7 @@
         "checkpoint": 1000,
         "checkpoint_sha256": "f1172696d3d42ab4504f66b2c67d1f08a95d4e16ecc7b377059613ec46daa7ad"
       },
+      "one_sided": true,
       "sha256": "cd05700fda500241ee76acb6e02a3f1d671d0e830d4332d41422781d594d0549"
     },
     {
