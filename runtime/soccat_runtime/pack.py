@@ -60,14 +60,21 @@ class Policy:
         if "gait_clock" in self.at and not self.period:
             raise PackError(f"{path.name}: it has a gait clock but pack.json gives no gait_period_s")
         self.limits = {k: tuple(v) for k, v in spec["limits"].items()}
+        self.mirror = None      # tables to run it as its own mirror image, for a model that is better on one side
+        if m := spec.get("mirror"):
+            for order, sign, size in ((m["obs"], m["obs_sign"], width), (m["joints"], m["joint_sign"], n_joints)):
+                if sorted(order) != list(range(size)) or len(sign) != size or any(abs(s) != 1 for s in sign):
+                    raise PackError(f"{path.name}: the mirror table in pack.json does not fit the network")
+            self.mirror = (np.array(m["obs"]), np.array(m["obs_sign"], np.float32),
+                           np.array(m["joints"]), np.array(m["joint_sign"], np.float32))
         self.reset()
 
     def reset(self):
-        self.last_action, self.phase = np.zeros(self.n, np.float32), 0.0
+        self.last_action, self.phase, self.mirrored = np.zeros(self.n, np.float32), 0.0, False
 
     def take_over(self, other: "Policy"):
         """Continue mid-stride where `other` left off."""
-        self.last_action, self.phase = other.last_action.copy(), other.phase
+        self.last_action, self.phase, self.mirrored = other.last_action.copy(), other.phase, False
 
     def act(self, gyro, gravity, joint_pos, joint_vel, twist, sit=False, dt=0.02) -> np.ndarray:
         x = np.zeros((1, self.width), np.float32)
@@ -80,7 +87,11 @@ class Policy:
             self.phase = (self.phase + dt / self.period) % 1.0
         if self.sit_index is not None:
             x[0, self.sit_index] = float(sit)
-        self.last_action = self.run(x)
+        if self.mirrored and self.mirror is not None:
+            order, sign, joints, joint_sign = self.mirror
+            self.last_action = self.run(x[:, order] * sign)[joints] * joint_sign    # the robot's own left and right
+        else:
+            self.last_action = self.run(x)
         return self.last_action
 
     def run(self, x: np.ndarray) -> np.ndarray:

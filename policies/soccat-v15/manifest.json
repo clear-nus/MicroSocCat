@@ -40,6 +40,7 @@
         "checkpoint": 1000,
         "checkpoint_sha256": "f1172696d3d42ab4504f66b2c67d1f08a95d4e16ecc7b377059613ec46daa7ad"
       },
+      "one_sided": true,
       "sha256": "cd05700fda500241ee76acb6e02a3f1d671d0e830d4332d41422781d594d0549"
     },
     {
@@ -228,6 +229,38 @@
         "checkpoint_sha256": "af3e6cf987bbc1fe67bab5b84e32b955ecc0776bb1e9873b1130bda2a81a288a"
       },
       "sha256": "2f572cb9a9cd23cfb7639145e115879b34872180e69294dd2e1e61565e811c92"
+    },
+    {
+      "file": "copy.onnx",
+      "name": "v15-copy",
+      "obs_len": 68,
+      "kind": "perpetual",
+      "entry_pose": "standing or sitting",
+      "description": "Copying a person: drives while the arms and head follow a camera, and the robot stands still. Trained like the main model with wild arm swings on top (resumed from it, 1500 iterations). Simulation, wide random arm swings for 4 min standing: 0 falls where the main model fell 28 times. Sits, stands up, gets up and takes shoves as well as the main model, but walks only about 60% as far with its arms moving and does not side-step from standstill, so it is not the walker. Simulation only.",
+      "command": {
+        "encoding": "constant",
+        "idle": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "twist": "[vx, vy, wz]; use vx -0.15..0.25, vy +-0.1 m/s, wz +-0.85 rad/s",
+        "head": "head_pose (2): zeros",
+        "body": "body_pose (6): zeros",
+        "clock": "[sin, cos] of the gait phase, always running, period as in ref_gait.npz",
+        "posture": "sit flag: 1 = crouch-sit, 0 = stand up / walk"
+      },
+      "duration_s": null,
+      "slot": "copy",
+      "training": {
+        "repo": "checkpoint214159/soccat_rl",
+        "script": "scripts/soccat_combine_skills.py --ppo --arm-practice",
+        "run": "arms68-s1",
+        "seed": 1,
+        "checkpoint": 1500,
+        "checkpoint_sha256": "c9bf4eb789f45afca0770fef117a6cdf52008f8c8837e4fad65915ec60333750"
+      },
+      "sha256": "80466d5abdf6aa8287d1ae07bbb346b983dbea1e0d2e5595315f3c1ec81baf1c"
     }
   ]
 }

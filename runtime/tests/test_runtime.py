@@ -143,6 +143,119 @@ def test_arm_starts_from_the_present_pose_and_targets_stay_in_range(robot):
     assert (robot.body.sent[-1] <= robot.pack.high).all()
 
 
+def test_look_and_raise_hand(robot):
+    from soccat_runtime.api import Api
+    api = Api(robot, robot.pack)
+    robot.arm()
+    robot.go(3.0)
+    idx = {n: robot.pack.joints.index(n) for n in ("neck_yaw", "right_shoulder_pitch")}
+    api.routes["look"]({"yaw_deg": 20, "seconds": 2})
+    robot.go(1.0)
+    assert abs(robot.body.sent[-1][idx["neck_yaw"]] - math.radians(20)) < 0.01
+    robot.go(3.0)
+    assert abs(robot.body.sent[-1][idx["neck_yaw"]] - math.radians(20)) > 0.1
+    api.routes["raise_hand"]({"arm": "right"})
+    robot.go(2.0)
+    assert robot.body.sent[-1][idx["right_shoulder_pitch"]] > 2.0
+    robot.go(3.0)
+    assert robot.action is None and robot.body.sent[-1][idx["right_shoulder_pitch"]] < 1.0
+    with pytest.raises(control.Refused):
+        api.routes["raise_hand"]({"arm": "tail"})
+
+
+def test_head_is_not_turned_far_right_while_walking(robot):
+    robot.arm()                                     # the trained walker freezes with its head more than ~20 deg to the right
+    robot.go(3.0)
+    i = robot.pack.joints.index("neck_yaw")
+    robot.look(math.radians(-60), 0.0, 30)
+    robot.go(1.0)
+    assert robot.body.sent[-1][i] == pytest.approx(math.radians(-60), abs=0.01)      # standing: as asked
+    robot.command(0.15, 0, 0, 30)
+    robot.go(0.5)
+    assert robot.body.sent[-1][i] == pytest.approx(0.0, abs=0.01)
+    robot.go(1.0)
+    assert robot.body.sent[-1][i] == pytest.approx(control.HEAD_RIGHT_MAX, abs=0.01)
+    robot.look(math.radians(60), 0.0, 30)
+    robot.go(1.0)
+    assert robot.body.sent[-1][i] == pytest.approx(math.radians(60), abs=0.01)
+
+
+@pytest.fixture(scope="session")
+def mirror_pack(tmp_path_factory):
+    return soccat.build_pack(tmp_path_factory.mktemp("m") / "pack", "m", {"main": HERE.parent / "policies/soccat-v15/main.onnx"})
+
+
+@pytest.fixture
+def lopsided(mirror_pack):
+    pack, t = Pack(mirror_pack), [100.0]
+    r = control.Robot(FakeBody(pack), pack, *config.limits(config.DEFAULT), clock=lambda: t[0])
+
+    def run(seconds):
+        for _ in range(round(seconds / r.dt)):
+            t[0] += r.dt
+            r.touch()
+            r.tick()
+    r.go = run
+    run(0.1)
+    r.arm()
+    r.go(3.0)
+    return r
+
+
+def test_mirror_table_is_a_mirror(mirror_pack, packdir):
+    assert Pack(packdir).policies["main"].mirror is None            # only for a model the manifest calls one_sided
+    pack = Pack(mirror_pack)
+    order, sign, joints, joint_sign = pack.policies["main"].mirror
+    assert (order[order] == np.arange(68)).all() and (sign[order] * sign == 1).all()
+    names = pack.joints
+    assert names[joints[names.index("left_knee")]] == "right_knee" and joints[names.index("neck_yaw")] == names.index("neck_yaw")
+    assert np.allclose(pack.default[joints] * joint_sign, pack.default, atol=1e-3)
+    m = json.loads((mirror_pack / "pack.json").read_text())["policies"]["main.onnx"]
+    m["mirror"]["obs"][0] = 5
+    from soccat_runtime.pack import Policy
+    with pytest.raises(PackError, match="mirror"):
+        Policy(mirror_pack / "main.onnx", m, 16)
+
+
+def test_mirrored_on_the_weak_side(lopsided):
+    r = lopsided
+    for ask, want in ((lambda: r.wave("right"), True), (lambda: r.wave("left"), False), (lambda: r.command(0, 0.1, 0, 5), True),
+                      (lambda: r.command(0, -0.1, 0, 5), False)):
+        ask()
+        r.go(1.0)
+        assert r.main.mirrored is want
+    r.look(math.radians(-40), 0.0, 30)
+    r.command(0.15, 0, 0, 30)
+    r.go(1.0)
+    assert r.main.mirrored and r.body.sent[-1][r.pack.joints.index("neck_yaw")] == pytest.approx(math.radians(-40), abs=0.01)
+
+
+def test_holds_its_heading_when_told_to_walk_straight(robot):
+    robot.arm()
+    robot.go(3.0)
+    told, act = [], robot.main.act
+    robot.main.act = lambda *a, **k: (told.append(float(a[4][2])), act(*a, **k))[1]
+
+    def face(deg):
+        robot.body.s = Sensors(*[getattr(robot.body.s, f) for f in ("pos", "vel", "gyro", "gravity")], math.radians(deg))
+    face(170)
+    robot.command(0.15, 0, 0, 30)
+    robot.go(0.1)
+    assert told[-1] == 0
+    face(-175)                              # 15 deg to the left, through 180: steer right
+    robot.go(0.1)
+    assert -0.45 < told[-1] < -0.3 and robot.cmd[2] == 0
+    face(-60)                               # turned round by hand: keeps that
+    robot.go(0.1)
+    assert told[-1] == 0
+    robot.command(0.15, 0, 0.5, 30)
+    robot.go(0.1)
+    assert told[-1] == 0.5                  # asked to turn: left alone
+    robot.stop()
+    robot.go(0.1)
+    assert told[-1] == 0
+
+
 def test_link_loss_stops_motion_but_not_the_balance(robot):
     robot.arm()
     robot.go(2.5)
@@ -182,6 +295,7 @@ def test_guided_calibration_finds_the_scrambled_robot(packdir, tmp_path, monkeyp
     sim = sim_robot.SimRobot(pack.meta, kind, seed=5)
     q = np.zeros(16)
     pose = {"q": q, "tilt": 0.0}
+    reads, move = [0], []
 
     def step():
         d = sim.data
@@ -206,14 +320,17 @@ def test_guided_calibration_finds_the_scrambled_robot(packdir, tmp_path, monkeyp
         time.sleep(1.5 if text[0] == "1" else 0.6)
 
     def words(name, axis):
-        threading.Timer(0.7, lambda: pose["q"].__setitem__(pack.joints.index(name), 0.16)).start()
+        move.append((reads[0] + 45, pack.joints.index(name)))          # once its position at rest has been read
         return "up"
     monkeypatch.setattr("builtins.input", ask)
     monkeypatch.setattr(cli, "positive", words)
-    real, n = cli.Body.read, iter(range(10**9))
+    real = cli.Body.read
 
     def lossy(body):
-        if next(n) % 20 < 2:
+        reads[0] += 1
+        if move and reads[0] >= move[0][0]:
+            pose["q"][move.pop(0)[1]] = 0.16
+        if reads[0] % 20 < 2:
             raise cli.BusError("lost answer")
         return real(body)
     monkeypatch.setattr(cli.Body, "read", lossy)
@@ -227,12 +344,30 @@ def test_guided_calibration_finds_the_scrambled_robot(packdir, tmp_path, monkeyp
         assert got["servo"]["hd1910_speed_steps"] == 1
 
 
+def answer(body, tries=10):
+    """A reading. Single ones may be missed, as the control loop allows; any other trouble is passed on."""
+    for k in range(tries):
+        try:
+            return body.read()
+        except BusError as e:
+            if "no answer" not in str(e) or k == tries - 1:
+                raise
+
+
+def answering(body, seconds=10.0):
+    """Wait until the simulated robot's thread is up: on a busy computer that takes longer than the bus retries."""
+    end = time.monotonic() + seconds
+    while len(body.scan()) < len(body.ids) + body.has_imu:
+        assert time.monotonic() < end, "the simulated robot does not answer"
+
+
 def test_setup_writes_the_trained_gains_and_fast_answers(packdir):
     pack = Pack(packdir)
     sim = sim_robot.SimRobot(pack.meta, "xl330")
     stop = threading.Event()
     threading.Thread(target=sim.run, args=(stop.is_set,), daemon=True).start()
     b = Body(**config.body_args(sim.calibration(), pack))
+    answering(b)
     b.setup()
     assert {b.get(i, 84, 2) for i in pack.servo_ids} == {400} and {b.get(i, 9, 1) for i in pack.servo_ids} == {0}
     b.close()
@@ -281,12 +416,13 @@ def test_imu_board_on_a_feetech_bus(packdir, imu):
     stop = threading.Event()
     threading.Thread(target=sim.run, args=(stop.is_set,), daemon=True).start()
     b = Body(**config.body_args(sim.calibration(), pack))
-    s = b.read()
+    answering(b)
+    s = answer(b)
     assert s.gravity[2] < -0.95 and abs(b.slow().volts - 6.0) < 0.11 and 200 in b.scan()
     if imu == "feetech":
         sim.imu_status = 2
         time.sleep(0.05)
         with pytest.raises(BusError, match="trouble"):
-            b.read()
+            answer(b)
     stop.set()
     b.close()
