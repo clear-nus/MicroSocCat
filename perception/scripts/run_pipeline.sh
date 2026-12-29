@@ -5,8 +5,10 @@ set -eo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PERC="$ROOT/perception"
-BAG="$PERC/bags/loop_drive"
-OUT="$PERC/eval/out"
+DRIVE="${DRIVE:-loop}"
+MODE="${MODE:-mono}"
+BAG="$PERC/bags/${DRIVE}_${MODE}"
+OUT="$PERC/eval/out/${DRIVE}_${MODE}"
 WS="${OPENVINS_WS:-$PERC/.openvins_ws}"
 
 source /opt/ros/jazzy/setup.bash
@@ -52,12 +54,12 @@ sleep 2
 echo "recording $BAG"
 ros2 bag record -o "$BAG" --storage mcap \
   /clock /soccat/camera/image /soccat/camera/camera_info /soccat/imu \
-  /soccat/ground_truth/odom /cmd_vel \
+  /soccat/ground_truth/odom /cmd_vel /soccat/bob_cmd /soccat/pitch_cmd \
   >"$OUT/record.log" 2>&1 &
 REC_PID=$!
 sleep 1
 
-python3 "$PERC/scripts/drive_loop.py" >"$OUT/drive.log" 2>&1
+DRIVE="$DRIVE" python3 "$PERC/scripts/drive_loop.py" >"$OUT/drive.log" 2>&1
 sleep 1
 kill "$REC_PID" 2>/dev/null || true
 wait "$REC_PID" 2>/dev/null || true
@@ -81,9 +83,16 @@ python3 "$PERC/scripts/odom_to_tum.py" --topic /ov_msckf/odomimu --out "$OUT/est
   >"$OUT/est_rec.log" 2>&1 &
 EST_PID=$!
 
+if [[ "$MODE" == "stereo" ]]; then
+  STEREO_ARGS=(use_stereo:=true max_cameras:=2)
+  CFG="$PERC/vio/config/estimator_config_stereo.yaml"
+else
+  STEREO_ARGS=(use_stereo:=false max_cameras:=1)
+  CFG="$PERC/vio/config/estimator_config.yaml"
+fi
 ros2 launch ov_msckf subscribe.launch.py \
-  config_path:="$PERC/vio/config/estimator_config.yaml" \
-  use_stereo:=false max_cameras:=1 \
+  config_path:="$CFG" \
+  "${STEREO_ARGS[@]}" \
   >"$OUT/openvins.log" 2>&1 &
 OV_PID=$!
 

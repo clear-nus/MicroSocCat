@@ -1,99 +1,119 @@
 #!/usr/bin/env python3
-"""Drive a closed loop at SoCCat walking speed.
+"""Drive SoCCat with varied acceleration and a small walking-like bob.
 
-Sequence, using simulation time:
-  1. hold still so OpenVINS can see a static window
-  2. a short forward jerk to finish static initialization
-  3. rectangle: 1.2 m, yaw 90 deg, 0.8 m, repeated
-  4. stop
-
-Linear speed stays inside 0.15-0.30 m/s. Yaw rate is modest so the
-down-tilted camera keeps texture in view.
+DRIVE=loop is a closed rectangle. DRIVE=weave is a different out-and-back
+path with a 180 deg turn. Both stay within about 0.15-0.28 m/s.
 """
 
 from __future__ import annotations
 
 import math
+import os
 
 import rclpy
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from rosgraph_msgs.msg import Clock
+from std_msgs.msg import Float64
 
-
-SPEED = 0.20  # m/s
-YAW_RATE = 0.35  # rad/s
 STILL_S = 2.5
-# Speed changes give the IMU the acceleration that monocular scale needs.
-# A constant 0.20 m/s crawl left scale weakly observable on the first run.
+BOB_M = 0.006
+PITCH_RAD = 0.035
+BOB_HZ = 1.6
 
 
 class DriveLoop(Node):
     def __init__(self) -> None:
         super().__init__("soccat_drive_loop")
+        self.profile = os.environ.get("DRIVE", "loop")
+        self.oscillate = os.environ.get("OSCILLATE", "1") == "1"
         self.pub = self.create_publisher(Twist, "/cmd_vel", 10)
+        self.bob_pub = self.create_publisher(Float64, "/soccat/bob_cmd", 10)
+        self.pitch_pub = self.create_publisher(Float64, "/soccat/pitch_cmd", 10)
         self.t0 = None
         self.sim_t = None
         self.create_subscription(Clock, "/clock", self._on_clock, 10)
         self.timer = self.create_timer(0.02, self._tick)
         self.done = False
-        self.get_logger().info("waiting for /clock")
+        self.segments = self._segments()
+        self.get_logger().info(f"waiting for /clock, drive={self.profile}")
 
     def _on_clock(self, msg: Clock) -> None:
         self.sim_t = msg.clock.sec + msg.clock.nanosec * 1e-9
         if self.t0 is None:
             self.t0 = self.sim_t
-            self.get_logger().info("loop drive started")
+            self.get_logger().info("drive started")
 
-    def _cmd(self, vx: float, wz: float) -> None:
+    def _segments(self):
+        # (name, duration, vx, wz)
+        segs = [("still", STILL_S, 0.0, 0.0)]
+        if self.profile == "weave":
+            segs += [
+                ("accel", 1.4, 0.26, 0.0),
+                ("slow", 1.6, 0.16, 0.0),
+                ("pause", 0.5, 0.0, 0.0),
+                ("turn", math.pi / 0.40, 0.06, 0.40),
+                ("back_fast", 1.5, 0.24, 0.0),
+                ("back_slow", 1.8, 0.15, 0.0),
+                ("pause", 0.4, 0.0, 0.0),
+                ("yaw", (math.pi / 2.0) / 0.35, 0.05, 0.35),
+                ("side", 1.6, 0.20, 0.0),
+                ("stop", 1.2, 0.0, 0.0),
+            ]
+        else:
+            yaw_t = (math.pi / 2.0) / 0.35
+            for _ in range(2):
+                segs += [
+                    ("long_fast", 0.55 / 0.26, 0.26, 0.0),
+                    ("long_slow", 0.40 / 0.16, 0.16, 0.0),
+                    ("pause", 0.35, 0.0, 0.0),
+                    ("turn", yaw_t, 0.07, 0.35),
+                    ("short_fast", 0.35 / 0.26, 0.26, 0.0),
+                    ("short_slow", 0.28 / 0.16, 0.16, 0.0),
+                    ("pause", 0.35, 0.0, 0.0),
+                    ("turn", yaw_t, 0.07, 0.35),
+                ]
+            segs.append(("stop", 1.2, 0.0, 0.0))
+        return segs
+
+    def _cmd(self, vx: float, wz: float, bob: float, pitch: float) -> None:
         msg = Twist()
         msg.linear.x = float(vx)
         msg.angular.z = float(wz)
         self.pub.publish(msg)
+        b = Float64()
+        b.data = float(bob)
+        self.bob_pub.publish(b)
+        p = Float64()
+        p.data = float(pitch)
+        self.pitch_pub.publish(p)
 
     def _tick(self) -> None:
         if self.sim_t is None or self.t0 is None or self.done:
             return
         t = self.sim_t - self.t0
-        # build timeline
-        # A short speed change after the still window helped the previous
-        # tracked run. Removing it produced a diverged estimate.
-        segs = [("still", STILL_S), ("fast", 1.2), ("slow", 1.0)]
-        for _ in range(2):
-            segs.append(("long_fast", 0.7 / 0.26))
-            segs.append(("long_slow", 0.5 / 0.16))
-            segs.append(("pause", 0.4))
-            segs.append(("turn", (math.pi / 2.0) / YAW_RATE))
-            segs.append(("short_fast", 0.45 / 0.26))
-            segs.append(("short_slow", 0.35 / 0.16))
-            segs.append(("pause", 0.4))
-            segs.append(("turn", (math.pi / 2.0) / YAW_RATE))
-        segs.append(("stop", 1.5))
-
         acc = 0.0
-        phase = "stop"
-        for name, dur in segs:
-            if t < acc + dur:
-                phase = name
+        chosen = self.segments[-1]
+        for seg in self.segments:
+            if t < acc + seg[1]:
+                chosen = seg
                 break
-            acc += dur
+            acc += seg[1]
         else:
-            self._cmd(0.0, 0.0)
+            self._cmd(0.0, 0.0, 0.0, 0.0)
             self.done = True
-            self.get_logger().info("loop drive finished")
+            self.get_logger().info("drive finished")
             return
 
-        if phase in {"still", "stop", "pause"}:
-            self._cmd(0.0, 0.0)
-        elif phase in {"fast", "long_fast", "short_fast"}:
-            self._cmd(0.26, 0.0)
-        elif phase in {"slow", "long_slow", "short_slow"}:
-            self._cmd(0.16, 0.0)
-        elif phase == "turn":
-            # slight forward speed while turning keeps features moving
-            self._cmd(0.08, YAW_RATE)
+        moving = abs(chosen[2]) > 1e-3 or abs(chosen[3]) > 1e-3
+        if moving and self.oscillate:
+            phase = 2.0 * math.pi * BOB_HZ * t
+            bob = BOB_M * math.sin(phase)
+            pitch = PITCH_RAD * math.sin(phase + 0.5 * math.pi)
         else:
-            self._cmd(0.0, 0.0)
+            bob = 0.0
+            pitch = 0.0
+        self._cmd(chosen[2], chosen[3], bob, pitch)
 
 
 def main() -> None:
@@ -102,8 +122,7 @@ def main() -> None:
     try:
         while rclpy.ok() and not node.done:
             rclpy.spin_once(node, timeout_sec=0.1)
-        # publish a final stop
-        node._cmd(0.0, 0.0)
+        node._cmd(0.0, 0.0, 0.0, 0.0)
     finally:
         node.destroy_node()
         rclpy.shutdown()
