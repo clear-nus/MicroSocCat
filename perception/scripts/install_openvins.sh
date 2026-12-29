@@ -44,8 +44,7 @@ print(f"patched {n} OpenVINS files for Jazzy headers")
 PY
 
 cd "$WS"
-# This image's /usr/bin/c++ is clang and looks for a GCC 14 libstdc++ that is
-# not installed. GCC 13 links cleanly on Ubuntu 24.04.
+# GCC 13 links cleanly on Ubuntu 24.04.
 export CC="${CC:-gcc-13}"
 export CXX="${CXX:-g++-13}"
 colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release -DENABLE_ARUCO_TAGS=OFF \

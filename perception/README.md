@@ -1,6 +1,6 @@
 # SoCCat Gazebo VIO prototype
 
-Private prototype of monocular visual-inertial odometry for SoCCat. SLAM is out of scope. The topic names and ground-truth split below are the path for a later mapper: VIO publishes `/ov_msckf/odomimu`, and a SLAM system can subscribe to the same camera and IMU topics.
+Prototype of monocular visual-inertial odometry for SoCCat. SLAM is out of scope. The topic names and ground-truth split below are the path for a later mapper: VIO publishes `/ov_msckf/odomimu`, and a SLAM system can subscribe to the same camera and IMU topics.
 
 This folder does not modify the `soccat_rl` submodule.
 
@@ -20,7 +20,6 @@ OpenVINS is fetched at build time. It is not vendored here.
 ```bash
 git clone --recurse-submodules https://github.com/clear-nus/MicroSocCat.git
 cd MicroSocCat
-# apply the private perception commits locally; do not push them
 bash perception/scripts/install_deps.sh
 bash perception/scripts/install_openvins.sh
 python3 perception/scripts/link_meshes.py
@@ -29,7 +28,7 @@ python3 perception/scripts/generate_textures.py
 python3 perception/scripts/write_openvins_calib.py
 ```
 
-On this image, `/usr/bin/c++` is clang and does not find the GCC 14 `libstdc++`. The OpenVINS build uses `g++-13`.
+OpenVINS is built with `g++-13`.
 
 ## Run
 
@@ -38,10 +37,10 @@ DRIVE=loop MODE=mono bash perception/scripts/run_pipeline.sh
 DRIVE=weave MODE=mono bash perception/scripts/run_pipeline.sh
 ```
 
-That script starts Gazebo headless, records a loop drive to `perception/bags/loop_drive` (not committed), replays the bag through OpenVINS, and writes:
+That script starts Gazebo headless, records the drive to `perception/bags/<drive>_<mode>` (not committed), replays the bag through OpenVINS, and writes:
 
-- `perception/eval/out/metrics.json`
-- `perception/eval/out/trajectory.png`
+- `perception/eval/out/<drive>_<mode>/metrics.json`
+- `perception/eval/out/<drive>_<mode>/trajectory.png`
 
 Ground truth `/soccat/ground_truth/odom` is for evaluation only. OpenVINS receives `/soccat/imu` and `/soccat/camera/image`.
 
