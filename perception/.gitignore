@@ -1,0 +1,5 @@
+.openvins_ws/
+eval/out/
+bags/*
+!bags/.gitignore
+models/soccat/meshes/
