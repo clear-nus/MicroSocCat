@@ -17,4 +17,4 @@ accel_noise_density: 0.002
 gyro_sample_stddev: 0.0021213203
 accel_sample_stddev: 0.028284271
 stand_height_m: 0.1189
-mesh_dir: /agent/MicroSocCat/soccat_rl/src/mjlab_microduck/robot/soccat_v15/assets
+mesh_dir: soccat_rl/src/mjlab_microduck/robot/soccat_v15/assets

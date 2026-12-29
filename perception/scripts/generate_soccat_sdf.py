@@ -545,7 +545,7 @@ accel_noise_density: {ACCEL_NOISE_DENSITY}
 gyro_sample_stddev: {gyro_std:.8g}
 accel_sample_stddev: {accel_std:.8g}
 stand_height_m: {STAND_Z}
-mesh_dir: {MESH_DIR}
+mesh_dir: {MESH_DIR.relative_to(ROOT)}
 """
     )
     print(f"wrote {OUT_DIR / 'model.sdf'}")
