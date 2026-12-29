@@ -231,7 +231,7 @@ def emit_body(
     mass = body_mass(body)
     link = [
         f'    <link name="{name}">',
-        "      <gravity>false</gravity>",
+        "      <gravity>true</gravity>",
         f"      <pose>{fmt(pose)}</pose>",
         inertial_xml(mass if mass > 0 else 0.01, "      "),
         *visuals,
@@ -240,8 +240,8 @@ def emit_body(
     if name == "trunk_base":
         # simple collision so the standing model rests on the floor if physics is on
         link += [
-            # No collision: the velocity base is kinematic for VIO. Contacts
-            # were tipping the standing mesh when cmd_vel was applied.
+            # Wheels and casters carry the standing model. Mesh collision is
+            # omitted so the visual pose stays stable.
             '      <sensor name="trunk_imu" type="imu">',
             f"        <pose>{fmt(IMU_POS)} 0 0 0</pose>",
             "        <always_on>true</always_on>",
@@ -316,6 +316,122 @@ def emit_body(
         emit_body(child, stand, name, chunks)
 
 
+def drive_base_xml() -> str:
+    """Hidden wheelbase under the standing mesh.
+
+    VelocityControl moves the model without a physics acceleration, and the
+    Gazebo IMU then reports gravity only. Diff-drive wheels keep the IMU
+    consistent with the simulated motion. bob_joint and pitch_bob_joint add a
+    small walking-like oscillation.
+    """
+    # Floor collision top is z=0.02. Wheel bottoms sit on that plane.
+    wheel_r = 0.022
+    floor_top = 0.02
+    wz = floor_top + wheel_r - STAND_Z
+    caster_r = 0.012
+    cz = floor_top + caster_r - STAND_Z
+    return f"""
+    <link name="drive_base">
+      <gravity>true</gravity>
+      <inertial>
+        <mass>0.05</mass>
+        <inertia><ixx>0.0002</ixx><iyy>0.0002</iyy><izz>0.0002</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+      </inertial>
+    </link>
+    <link name="left_wheel">
+      <pose>0.0 0.055 {wz:.8g} -1.5708 0 0</pose>
+      <gravity>true</gravity>
+      <inertial>
+        <mass>0.02</mass>
+        <inertia><ixx>2e-6</ixx><iyy>2e-6</iyy><izz>2e-6</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+      </inertial>
+      <collision name="c">
+        <geometry><cylinder><radius>{wheel_r}</radius><length>0.012</length></cylinder></geometry>
+        <surface><friction><ode><mu>1.2</mu><mu2>1.2</mu2></ode></friction></surface>
+      </collision>
+    </link>
+    <link name="right_wheel">
+      <pose>0.0 -0.055 {wz:.8g} -1.5708 0 0</pose>
+      <gravity>true</gravity>
+      <inertial>
+        <mass>0.02</mass>
+        <inertia><ixx>2e-6</ixx><iyy>2e-6</iyy><izz>2e-6</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+      </inertial>
+      <collision name="c">
+        <geometry><cylinder><radius>{wheel_r}</radius><length>0.012</length></cylinder></geometry>
+        <surface><friction><ode><mu>1.2</mu><mu2>1.2</mu2></ode></friction></surface>
+      </collision>
+    </link>
+    <link name="front_caster">
+      <pose>0.045 0 {cz:.8g} 0 0 0</pose>
+      <gravity>true</gravity>
+      <inertial>
+        <mass>0.01</mass>
+        <inertia><ixx>1e-6</ixx><iyy>1e-6</iyy><izz>1e-6</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+      </inertial>
+      <collision name="c">
+        <geometry><sphere><radius>{caster_r}</radius></sphere></geometry>
+        <surface><friction><ode><mu>0.05</mu><mu2>0.05</mu2></ode></friction></surface>
+      </collision>
+    </link>
+    <link name="rear_caster">
+      <pose>-0.045 0 {cz:.8g} 0 0 0</pose>
+      <gravity>true</gravity>
+      <inertial>
+        <mass>0.01</mass>
+        <inertia><ixx>1e-6</ixx><iyy>1e-6</iyy><izz>1e-6</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+      </inertial>
+      <collision name="c">
+        <geometry><sphere><radius>{caster_r}</radius></sphere></geometry>
+        <surface><friction><ode><mu>0.05</mu><mu2>0.05</mu2></ode></friction></surface>
+      </collision>
+    </link>
+    <link name="pitch_carrier">
+      <gravity>true</gravity>
+      <inertial>
+        <mass>0.01</mass>
+        <inertia><ixx>1e-5</ixx><iyy>1e-5</iyy><izz>1e-5</izz><ixy>0</ixy><ixz>0</ixz><iyz>0</iyz></inertia>
+      </inertial>
+    </link>
+    <joint name="left_wheel_joint" type="revolute">
+      <parent>drive_base</parent>
+      <child>left_wheel</child>
+      <axis><xyz>0 0 1</xyz></axis>
+    </joint>
+    <joint name="right_wheel_joint" type="revolute">
+      <parent>drive_base</parent>
+      <child>right_wheel</child>
+      <axis><xyz>0 0 1</xyz></axis>
+    </joint>
+    <joint name="front_caster_joint" type="fixed">
+      <parent>drive_base</parent>
+      <child>front_caster</child>
+    </joint>
+    <joint name="rear_caster_joint" type="fixed">
+      <parent>drive_base</parent>
+      <child>rear_caster</child>
+    </joint>
+    <joint name="pitch_bob_joint" type="revolute">
+      <parent>drive_base</parent>
+      <child>pitch_carrier</child>
+      <axis>
+        <xyz>0 1 0</xyz>
+        <limit><lower>-0.08</lower><upper>0.08</upper></limit>
+        <dynamics><damping>0.05</damping></dynamics>
+      </axis>
+    </joint>
+    <joint name="bob_joint" type="prismatic">
+      <parent>pitch_carrier</parent>
+      <child>trunk_base</child>
+      <axis>
+        <xyz>0 0 1</xyz>
+        <limit><lower>-0.012</lower><upper>0.012</upper></limit>
+        <dynamics><damping>0.2</damping></dynamics>
+      </axis>
+    </joint>
+"""
+
+
 def main() -> None:
     if not MJCF.is_file():
         raise SystemExit(f"MJCF not found: {MJCF}. Clone MicroSocCat with submodules.")
@@ -331,20 +447,52 @@ def main() -> None:
 
     chunks: list[str] = []
     emit_body(trunk, stand, None, chunks)
+    chunks.append(drive_base_xml())
 
     gyro_std = GYRO_NOISE_DENSITY * math.sqrt(IMU_RATE)
     accel_std = ACCEL_NOISE_DENSITY * math.sqrt(IMU_RATE)
     sdf = f"""<?xml version="1.0"?>
 <!-- Generated by perception/scripts/generate_soccat_sdf.py from the v1.5 MJCF.
-     Standing pose, locked joints, velocity-controlled base. Do not edit by hand. -->
+     Standing pose, locked joints, physics diff-drive base. Do not edit by hand. -->
 <sdf version="1.9">
   <model name="soccat">
     <pose>0 0 {STAND_Z} 0 0 0</pose>
     <static>false</static>
     <self_collide>false</self_collide>
 {chr(10).join(chunks)}
-    <plugin filename="gz-sim-velocity-control-system" name="gz::sim::systems::VelocityControl">
+    <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+      <left_joint>left_wheel_joint</left_joint>
+      <right_joint>right_wheel_joint</right_joint>
+      <wheel_separation>0.11</wheel_separation>
+      <wheel_radius>0.022</wheel_radius>
       <topic>/model/soccat/cmd_vel</topic>
+      <max_linear_acceleration>0.45</max_linear_acceleration>
+      <min_linear_acceleration>-0.55</min_linear_acceleration>
+      <max_angular_acceleration>1.2</max_angular_acceleration>
+      <min_angular_acceleration>-1.2</min_angular_acceleration>
+      <max_linear_velocity>0.30</max_linear_velocity>
+      <min_linear_velocity>-0.15</min_linear_velocity>
+      <odom_publish_frequency>0</odom_publish_frequency>
+      <odom_topic>/model/soccat/diff_odom</odom_topic>
+      <tf_topic>/model/soccat/diff_tf</tf_topic>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>bob_joint</joint_name>
+      <topic>/model/soccat/bob_cmd</topic>
+      <p_gain>8</p_gain>
+      <i_gain>0</i_gain>
+      <d_gain>1.5</d_gain>
+      <cmd_max>4</cmd_max>
+      <cmd_min>-4</cmd_min>
+    </plugin>
+    <plugin filename="gz-sim-joint-position-controller-system" name="gz::sim::systems::JointPositionController">
+      <joint_name>pitch_bob_joint</joint_name>
+      <topic>/model/soccat/pitch_cmd</topic>
+      <p_gain>1.5</p_gain>
+      <i_gain>0</i_gain>
+      <d_gain>0.3</d_gain>
+      <cmd_max>0.4</cmd_max>
+      <cmd_min>-0.4</cmd_min>
     </plugin>
     <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
       <odom_frame>world</odom_frame>
