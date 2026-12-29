@@ -34,7 +34,8 @@ On this image, `/usr/bin/c++` is clang and does not find the GCC 14 `libstdc++`.
 ## Run
 
 ```bash
-bash perception/scripts/run_pipeline.sh
+DRIVE=loop MODE=mono bash perception/scripts/run_pipeline.sh
+DRIVE=weave MODE=mono bash perception/scripts/run_pipeline.sh
 ```
 
 That script starts Gazebo headless, records a loop drive to `perception/bags/loop_drive` (not committed), replays the bag through OpenVINS, and writes:
@@ -48,7 +49,8 @@ Ground truth `/soccat/ground_truth/odom` is for evaluation only. OpenVINS receiv
 
 - SDF is generated from `soccat_rl/src/mjlab_microduck/robot/soccat_v15/robot_soccat.xml`.
 - Joints are locked at the STAND pose. Walking is not ported.
-- A VelocityControl base moves the standing robot at about 0.16-0.26 m/s.
+- A physics diff-drive base moves the standing robot at about 0.16-0.26 m/s. VelocityControl was removed because the Gazebo IMU then reported gravity only, with no linear acceleration from the motion.
+- A small vertical and pitch oscillation runs while the robot moves.
 - Head camera: playground reference, 70 deg vertical FOV, 20 deg down, 640x480 at 20 Hz.
 - Trunk IMU: `robot.yaml` site, 200 Hz, BMI088-class noise.
 - Meshes are symlinked from the submodule by `link_meshes.py`.
@@ -57,7 +59,7 @@ Ground truth `/soccat/ground_truth/odom` is for evaluation only. OpenVINS receiv
 
 OpenVINS needs a short still window, then motion. The recorded drive holds still, then changes speed so the IMU sees acceleration. Planar constant-velocity motion leaves monocular scale weakly observable.
 
-On the recorded loop, OpenVINS initialized and followed the loop shape, but the metric path length was about half of ground truth. A later drive that skipped the initial speed change diverged. See the evaluation metrics for the numbers from the tracked run.
+After the IMU fix, monocular OpenVINS held scale on both the loop and weave drives. Stereo was not required. A loop that clipped room furniture, or a bob controller with unlimited effort, produced IMU spikes and divergence.
 
 ## WSL2
 
