@@ -7,15 +7,26 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PERC="$ROOT/perception"
 DRIVE="${DRIVE:-loop}"
 MODE="${MODE:-mono}"
+if [[ "$MODE" != "mono" ]]; then
+  echo "MODE=$MODE is not supported. Only MODE=mono works: the model has one camera." >&2
+  exit 2
+fi
 BAG="$PERC/bags/${DRIVE}_${MODE}"
 OUT="$PERC/eval/out/${DRIVE}_${MODE}"
 WS="${OPENVINS_WS:-$PERC/.openvins_ws}"
 
-source /opt/ros/jazzy/setup.bash
-if [[ -f "$WS/install/setup.bash" ]]; then
-  # shellcheck disable=SC1091
-  source "$WS/install/setup.bash"
+# Check both installs now, not after a full recording.
+if [[ ! -f /opt/ros/jazzy/setup.bash ]]; then
+  echo "ROS 2 Jazzy is not installed. Run perception/scripts/install_deps.sh first." >&2
+  exit 1
 fi
+if [[ ! -f "$WS/install/setup.bash" ]]; then
+  echo "OpenVINS is not built in $WS. Run perception/scripts/install_openvins.sh first." >&2
+  exit 1
+fi
+source /opt/ros/jazzy/setup.bash
+# shellcheck disable=SC1091
+source "$WS/install/setup.bash"
 
 python3 "$PERC/scripts/link_meshes.py"
 python3 "$PERC/scripts/generate_textures.py"
@@ -83,16 +94,9 @@ python3 "$PERC/scripts/odom_to_tum.py" --topic /ov_msckf/odomimu --out "$OUT/est
   >"$OUT/est_rec.log" 2>&1 &
 EST_PID=$!
 
-if [[ "$MODE" == "stereo" ]]; then
-  STEREO_ARGS=(use_stereo:=true max_cameras:=2)
-  CFG="$PERC/vio/config/estimator_config_stereo.yaml"
-else
-  STEREO_ARGS=(use_stereo:=false max_cameras:=1)
-  CFG="$PERC/vio/config/estimator_config.yaml"
-fi
 ros2 launch ov_msckf subscribe.launch.py \
-  config_path:="$CFG" \
-  "${STEREO_ARGS[@]}" \
+  config_path:="$PERC/vio/config/estimator_config.yaml" \
+  use_stereo:=false max_cameras:=1 \
   >"$OUT/openvins.log" 2>&1 &
 OV_PID=$!
 

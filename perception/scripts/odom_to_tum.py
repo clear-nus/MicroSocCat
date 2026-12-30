@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import signal
 
 import rclpy
@@ -22,6 +23,7 @@ class Recorder(Node):
     def __init__(self, topic: str, path: str) -> None:
         super().__init__("odom_to_tum")
         self.path = path
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         self.fp = open(path, "w", encoding="utf-8")
         self.fp.write("# timestamp tx ty tz qx qy qz qw\n")
         self.fp.flush()
