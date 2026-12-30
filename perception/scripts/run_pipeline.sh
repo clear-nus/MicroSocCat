@@ -38,73 +38,123 @@ export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}"
 mkdir -p "$OUT" "$PERC/bags"
 rm -rf "$BAG" "$OUT"/gt.tum "$OUT"/est.tum "$OUT"/metrics.json
 
-# A previous run can leave a bridge behind. Two bridges duplicate every
-# sensor message and break VIO timestamps.
-pkill -f "ros_gz_bridge/parameter_bridge" 2>/dev/null || true
-pkill -f "gz sim" 2>/dev/null || true
-pkill -f "run_subscribe_msckf" 2>/dev/null || true
-sleep 1
+# Every background job runs in its own session, recorded in PID_FILE. Killing the
+# session also reaches grandchildren, such as the bridge that `ros2 run` spawns.
+# The marker is inherited by all of them, so a recycled PID in a stale file never
+# matches somebody else's process.
+PID_FILE="$PERC/eval/out/pipeline.pids"
+export SOCCAT_PIPELINE="$PERC"
+# Keep our topics apart from any other Gazebo that is open on this machine.
+# To watch this run: GZ_PARTITION=soccat_vio gz sim -g
+export GZ_PARTITION="${GZ_PARTITION:-soccat_vio}"
+
+# start LOGFILE COMMAND...: run in the background; the PID is left in $!.
+start() {
+  local log="$1"
+  shift
+  setsid "$@" >"$log" 2>&1 &
+  echo "$!" >>"$PID_FILE"
+}
+
+# PIDs that are still alive in the given sessions and carry our marker.
+our_pids() {
+  local sid pid
+  for sid in "$@"; do
+    [[ "$sid" =~ ^[1-9][0-9]*$ ]] || continue
+    for pid in $(pgrep -s "$sid" || true); do
+      if { tr '\0' '\n' <"/proc/$pid/environ"; } 2>/dev/null \
+        | grep -Fxq "SOCCAT_PIPELINE=$SOCCAT_PIPELINE"; then
+        echo "$pid"
+      fi
+    done
+  done
+}
+
+# Stop the given sessions: TERM, up to 5 s to exit, then KILL.
+stop_sessions() {
+  local pids i
+  pids="$(our_pids "$@")"
+  [[ -n "$pids" ]] || return 0
+  xargs -r kill -TERM <<<"$pids" 2>/dev/null || true
+  for ((i = 0; i < 50; i++)); do
+    pids="$(our_pids "$@")"
+    [[ -n "$pids" ]] || return 0
+    sleep 0.1
+  done
+  xargs -r kill -KILL <<<"$pids" 2>/dev/null || true
+}
 
 cleanup() {
-  jobs -p | xargs -r kill 2>/dev/null || true
-  pkill -f "ros_gz_bridge/parameter_bridge" 2>/dev/null || true
-  pkill -f "gz sim" 2>/dev/null || true
-  pkill -f "run_subscribe_msckf" 2>/dev/null || true
+  local sids=()
+  [[ -f "$PID_FILE" ]] || return 0
+  mapfile -t sids <"$PID_FILE"
+  stop_sessions "${sids[@]}"
+  rm -f "$PID_FILE"
 }
+
+# A previous run that was killed can leave a bridge behind. Two bridges
+# duplicate every sensor message and break VIO timestamps.
+cleanup
 trap cleanup EXIT
 
 echo "starting Gazebo"
-gz sim -r -s --headless-rendering "$PERC/worlds/soccat_room.sdf" >"$OUT/gz.log" 2>&1 &
+start "$OUT/gz.log" gz sim -r -s --headless-rendering "$PERC/worlds/soccat_room.sdf"
+GZ_PID=$!
 sleep 4
 
-ros2 run ros_gz_bridge parameter_bridge --ros-args \
+start "$OUT/bridge.log" ros2 run ros_gz_bridge parameter_bridge --ros-args \
   -p config_file:="$PERC/bridge/bridge.yaml" \
-  -p use_sim_time:=true >"$OUT/bridge.log" 2>&1 &
+  -p use_sim_time:=true
+BRIDGE_PID=$!
 sleep 2
 
+# Without /clock the drive script would wait forever.
+if ! kill -0 "$GZ_PID" 2>/dev/null; then
+  echo "Gazebo exited early. See $OUT/gz.log" >&2
+  exit 1
+fi
+if ! kill -0 "$BRIDGE_PID" 2>/dev/null; then
+  echo "ros_gz_bridge exited early. See $OUT/bridge.log" >&2
+  exit 1
+fi
+
 echo "recording $BAG"
-ros2 bag record -o "$BAG" --storage mcap \
+start "$OUT/record.log" ros2 bag record -o "$BAG" --storage mcap \
   /clock /soccat/camera/image /soccat/camera/camera_info /soccat/imu \
-  /soccat/ground_truth/odom /cmd_vel /soccat/bob_cmd /soccat/pitch_cmd \
-  >"$OUT/record.log" 2>&1 &
+  /soccat/ground_truth/odom /cmd_vel /soccat/bob_cmd /soccat/pitch_cmd
 REC_PID=$!
 sleep 1
 
-DRIVE="$DRIVE" python3 "$PERC/scripts/drive_loop.py" >"$OUT/drive.log" 2>&1
+start "$OUT/drive.log" env DRIVE="$DRIVE" python3 "$PERC/scripts/drive_loop.py"
+wait "$!"
 sleep 1
 kill "$REC_PID" 2>/dev/null || true
 wait "$REC_PID" 2>/dev/null || true
 
 echo "stopping sim for replay"
 cleanup
-trap - EXIT
 sleep 1
 
 # Replay the bag into OpenVINS. Ground truth is recorded for evaluation only.
-source /opt/ros/jazzy/setup.bash
-source "$WS/install/setup.bash"
-
-ros2 bag play "$BAG" --clock --rate 1.0 >"$OUT/play.log" 2>&1 &
+start "$OUT/play.log" ros2 bag play "$BAG" --clock --rate 1.0
 PLAY_PID=$!
 
-python3 "$PERC/scripts/odom_to_tum.py" --topic /soccat/ground_truth/odom --out "$OUT/gt.tum" \
-  >"$OUT/gt_rec.log" 2>&1 &
+start "$OUT/gt_rec.log" python3 "$PERC/scripts/odom_to_tum.py" \
+  --topic /soccat/ground_truth/odom --out "$OUT/gt.tum"
 GT_PID=$!
-python3 "$PERC/scripts/odom_to_tum.py" --topic /ov_msckf/odomimu --out "$OUT/est.tum" \
-  >"$OUT/est_rec.log" 2>&1 &
+start "$OUT/est_rec.log" python3 "$PERC/scripts/odom_to_tum.py" \
+  --topic /ov_msckf/odomimu --out "$OUT/est.tum"
 EST_PID=$!
 
-ros2 launch ov_msckf subscribe.launch.py \
+start "$OUT/openvins.log" ros2 launch ov_msckf subscribe.launch.py \
   config_path:="$PERC/vio/config/estimator_config.yaml" \
-  use_stereo:=false max_cameras:=1 \
-  >"$OUT/openvins.log" 2>&1 &
-OV_PID=$!
+  use_stereo:=false max_cameras:=1
 
 wait "$PLAY_PID" || true
 sleep 2
-kill -TERM "$OV_PID" "$GT_PID" "$EST_PID" 2>/dev/null || true
+kill -TERM "$GT_PID" "$EST_PID" 2>/dev/null || true
 wait "$GT_PID" "$EST_PID" 2>/dev/null || true
-sleep 1
+cleanup
 
 python3 "$PERC/scripts/evaluate_vio.py" \
   --est "$OUT/est.tum" \
