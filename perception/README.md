@@ -69,3 +69,11 @@ gz sim -r -s --headless-rendering perception/worlds/soccat_room.sdf
 ```
 
 Set `GZ_SIM_RESOURCE_PATH` to `perception/models:perception/worlds`.
+
+## Real robot notes
+
+The simulation differs from the robot in ways that matter for VIO. None of this is handled yet.
+
+- **Camera.** The real camera is likely an off-brand 8 MP Sony IMX219 with a 130 or 160 degree lens (to be confirmed). The simulated 70 degree vertical FOV and pinhole model will need updating, and a lens that wide likely needs a distortion model (the calibration here uses zero distortion).
+- **IMU placement.** The only IMU is in the torso (IMU2DXL, which gives raw acceleration), while the camera is in the head. The head turns and swings while walking, so the camera-to-IMU transform is not constant. VIO needs the neck angles to track it, or a second IMU in the head. Gazebo locks the joints and the calibration uses one fixed transform, so this is untested.
+- **Motion.** The simulated drive is gentler than walking: smooth wheels plus a small bob, with no foot impacts. Expect more vibration and motion blur on the robot, and do not read the simulated drift as a prediction for it.
