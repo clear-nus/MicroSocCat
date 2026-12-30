@@ -19,16 +19,26 @@ under two alignments, each also as a percent of ground-truth path length:
       second of poses, and the position of the first pose. Roll and pitch are
       left alone because gravity already fixes them for the estimator. This is
       the error a user of the odometry would see.
+
+Gazebo ground truth tracks the trunk_base origin, while /ov_msckf/odomimu is
+the IMU pose. Ground-truth positions are therefore moved to the IMU first,
+p_imu = p_trunk + R_gt * imu_xyz_trunk, with the offset read from
+models/soccat/sensor_frames.yaml. --no-gt-to-imu turns this off.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 
+from sensor_frames import load_sensor_frames
+
+# trunk_imu position in trunk_base, used if sensor_frames.yaml cannot be read.
+DEFAULT_IMU_XYZ_TRUNK = (0.01498, 0.0, 0.03744)
 START_WINDOW_S = 1.0
 
 
@@ -92,6 +102,25 @@ def quat_to_rot(q: np.ndarray) -> np.ndarray:
     )
 
 
+def load_imu_offset() -> tuple[np.ndarray, str]:
+    """IMU position in trunk_base, and where it came from."""
+    try:
+        xyz = np.asarray(load_sensor_frames()["imu_xyz_trunk"], dtype=float)
+        if xyz.shape != (3,):
+            raise ValueError(f"imu_xyz_trunk has shape {xyz.shape}")
+        return xyz, "sensor_frames.yaml"
+    except (OSError, KeyError, ValueError) as exc:
+        print(f"warning: using built-in IMU offset, sensor_frames.yaml: {exc!r}", file=sys.stderr)
+        return np.asarray(DEFAULT_IMU_XYZ_TRUNK), "built-in default"
+
+
+def shift_to_imu(gt: np.ndarray, imu_xyz: np.ndarray) -> np.ndarray:
+    """Move trunk_base positions to the IMU. The frames share an orientation."""
+    out = gt.copy()
+    out[:, 1:4] += quat_to_rot(gt[:, 4:8]) @ imu_xyz
+    return out
+
+
 def align_start(est: np.ndarray, gt: np.ndarray, window_s: float = START_WINDOW_S):
     """Align est onto gt with yaw and position at the start only.
 
@@ -139,10 +168,21 @@ def main() -> None:
     ap.add_argument("--out-json", required=True)
     ap.add_argument("--out-plot", required=True)
     ap.add_argument("--init-note", default="")
+    ap.add_argument(
+        "--no-gt-to-imu",
+        action="store_true",
+        help="compare against the raw trunk_base ground truth instead of moving it to the IMU",
+    )
     args = ap.parse_args()
 
     est = load_tum(Path(args.est))
     gt = load_tum(Path(args.gt))
+    gt_frame = {"gt_moved_to_imu_frame": not args.no_gt_to_imu}
+    if not args.no_gt_to_imu:
+        imu_xyz, source = load_imu_offset()
+        gt = shift_to_imu(gt, imu_xyz)
+        gt_frame["gt_imu_offset_trunk_m"] = imu_xyz.tolist()
+        gt_frame["gt_imu_offset_source"] = source
     est_a, gt_a = associate(est, gt)
     aligned, _, _ = umeyama_se3(est_a[:, 1:4], gt_a[:, 1:4])
 
@@ -189,6 +229,7 @@ def main() -> None:
         "est_loop_closure_m": est_close,
         "alignment": "SE3 Umeyama, no scale",
         "start_alignment": f"yaw over first {START_WINDOW_S:g} s, position of first pose, no scale",
+        **gt_frame,
         "init_note": args.init_note,
     }
     out_json = Path(args.out_json)
