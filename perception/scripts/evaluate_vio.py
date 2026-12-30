@@ -7,6 +7,18 @@ Reads TUM files:
 Reports ATE RMSE after SE(3) alignment, final drift, path length, and
 relative pose error. Writes metrics JSON and a trajectory plot.
 Ground truth is evaluation-only.
+
+Final drift is the position error at the last associated pose. It is reported
+under two alignments, each also as a percent of ground-truth path length:
+
+  final_drift_m, final_drift_percent_of_path
+      After the whole-path SE(3) alignment that ATE uses. The fit includes the
+      end of the path, so it absorbs part of the drift and understates it.
+  final_drift_start_aligned_m, final_drift_start_aligned_percent_of_path
+      Only the start is aligned: a yaw about gravity, averaged over the first
+      second of poses, and the position of the first pose. Roll and pitch are
+      left alone because gravity already fixes them for the estimator. This is
+      the error a user of the odometry would see.
 """
 
 from __future__ import annotations
@@ -15,11 +27,9 @@ import argparse
 import json
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
+
+START_WINDOW_S = 1.0
 
 
 def load_tum(path: Path) -> np.ndarray:
@@ -69,6 +79,34 @@ def umeyama_se3(src: np.ndarray, dst: np.ndarray):
     return aligned, r, t
 
 
+def quat_to_rot(q: np.ndarray) -> np.ndarray:
+    """Nx4 quaternions (x, y, z, w) to Nx3x3 body-to-world rotations."""
+    x, y, z, w = (q / np.linalg.norm(q, axis=1, keepdims=True)).T
+    return np.stack(
+        [
+            np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], axis=-1),
+            np.stack([2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], axis=-1),
+            np.stack([2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], axis=-1),
+        ],
+        axis=-2,
+    )
+
+
+def align_start(est: np.ndarray, gt: np.ndarray, window_s: float = START_WINDOW_S):
+    """Align est onto gt with yaw and position at the start only.
+
+    Returns aligned positions and the yaw applied. The yaw is the least-squares
+    rotation about z over the first window_s of associated poses.
+    """
+    n = max(1, int(np.count_nonzero(est[:, 0] <= est[0, 0] + window_s)))
+    rel = quat_to_rot(gt[:n, 4:8]) @ quat_to_rot(est[:n, 4:8]).transpose(0, 2, 1)
+    m = rel.sum(axis=0)
+    yaw = float(np.arctan2(m[1, 0] - m[0, 1], m[0, 0] + m[1, 1]))
+    c, s = np.cos(yaw), np.sin(yaw)
+    rz = np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]])
+    return (est[:, 1:4] - est[0, 1:4]) @ rz.T + gt[0, 1:4], yaw
+
+
 def path_length(xyz: np.ndarray) -> float:
     if len(xyz) < 2:
         return 0.0
@@ -113,6 +151,8 @@ def main() -> None:
     ate_mean = float(np.mean(err))
     ate_max = float(np.max(err))
     final_drift = float(np.linalg.norm(aligned[-1] - gt_a[-1, 1:4]))
+    start_aligned, _ = align_start(est_a, gt_a)
+    final_drift_start = float(np.linalg.norm(start_aligned[-1] - gt_a[-1, 1:4]))
     gt_len = path_length(gt_a[:, 1:4])
     est_len = path_length(est_a[:, 1:4])
     # end-to-start closure on ground truth and estimate, after alignment
@@ -123,6 +163,7 @@ def main() -> None:
         gt_a,
     )
     drift_pct = 100.0 * final_drift / gt_len if gt_len > 1e-6 else float("nan")
+    drift_start_pct = 100.0 * final_drift_start / gt_len if gt_len > 1e-6 else float("nan")
     # Scale diagnostic only. Primary ATE stays SE3, with no scale correction.
     src = est_a[:, 1:4] - est_a[:, 1:4].mean(0)
     dst = gt_a[:, 1:4] - gt_a[:, 1:4].mean(0)
@@ -137,6 +178,8 @@ def main() -> None:
         "ate_max_m": ate_max,
         "final_drift_m": final_drift,
         "final_drift_percent_of_path": drift_pct,
+        "final_drift_start_aligned_m": final_drift_start,
+        "final_drift_start_aligned_percent_of_path": drift_start_pct,
         "rpe_rmse_m_per_0.3m": rpe,
         "gt_path_length_m": gt_len,
         "est_path_length_m": est_len,
@@ -145,11 +188,18 @@ def main() -> None:
         "gt_loop_closure_m": gt_close,
         "est_loop_closure_m": est_close,
         "alignment": "SE3 Umeyama, no scale",
+        "start_alignment": f"yaw over first {START_WINDOW_S:g} s, position of first pose, no scale",
         "init_note": args.init_note,
     }
     out_json = Path(args.out_json)
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(metrics, indent=2) + "\n")
+
+    # Imported here so the metrics are written even where matplotlib is missing.
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(7.2, 6.2))
     ax.plot(gt_a[:, 1], gt_a[:, 2], label="ground truth", color="#1f4e79", lw=2)
