@@ -10,6 +10,7 @@ camera_fy: 342.755522
 camera_cx: 320.0
 camera_cy: 240.0
 imu_xyz_trunk: [0.01498, 0.0, 0.03744]
+head_pitch_xyz_trunk: [0.00384, 0, 0.11909]
 camera_xyz_head: [0.055, 0.0, 0.01]
 camera_pitch_rad: 0.34906585
 gyro_noise_density: 0.00015

@@ -4,8 +4,11 @@
 Reads (does not modify) the v1.5 MJCF and robot.yaml in the soccat_rl submodule
 and writes perception/models/soccat/model.sdf. Visual meshes stay in the
 submodule; this script only records their names. Joints are locked at the
-STAND pose. A VelocityControl base moves the standing robot. Walking is not
-ported.
+STAND pose. A physics diff-drive base (hidden wheels and casters) moves the
+standing robot, so the Gazebo IMU sees real acceleration. Walking is not ported.
+
+Also writes sensor_frames.yaml, which write_openvins_calib.py and
+evaluate_vio.py read for the camera and IMU positions.
 """
 
 from __future__ import annotations
@@ -176,7 +179,7 @@ def visual_xml(geom: ET.Element, indent: str) -> str:
 
 def inertial_xml(mass: float, indent: str) -> str:
     mass = max(mass, 1e-4)
-    # compact box inertia, enough for a velocity-controlled base
+    # compact box inertia, enough for the locked-joint standing model
     i = mass * 0.01
     return "\n".join(
         [
@@ -314,6 +317,37 @@ def emit_body(
 
     for child in body.findall("body"):
         emit_body(child, stand, name, chunks)
+
+
+def head_origin_in_trunk(trunk: ET.Element, stand: dict[str, float]) -> list[float]:
+    """head_pitch body origin in the trunk frame.
+
+    Only valid while the neck and head joints are zero at STAND, which is also
+    what the camera tilt in the calibration assumes. Fail if that changes.
+    """
+
+    def find(body: ET.Element) -> list[ET.Element] | None:
+        for child in body.findall("body"):
+            if child.get("name") == "head_pitch":
+                return [child]
+            below = find(child)
+            if below:
+                return [child, *below]
+        return None
+
+    chain = find(trunk)
+    if chain is None:
+        raise SystemExit("head_pitch body not found in the MJCF")
+    origin = [0.0, 0.0, 0.0]
+    for body in chain:
+        for joint in body.findall("joint"):
+            if abs(stand.get(joint.get("name"), 0.0)) > 1e-9:
+                raise SystemExit(f"{joint.get('name')} is not zero at STAND; head frame needs rotation")
+        if body.get("quat") or body.get("euler"):
+            raise SystemExit(f"{body.get('name')} is rotated in the MJCF; head frame needs rotation")
+        pos = [float(x) for x in (body.get("pos") or "0 0 0").split()]
+        origin = [a + b for a, b in zip(origin, pos)]
+    return origin
 
 
 def drive_base_xml() -> str:
@@ -523,6 +557,7 @@ def main() -> None:
 """
     )
     meta = OUT_DIR / "sensor_frames.yaml"
+    head = head_origin_in_trunk(trunk, stand)
     tilt = math.radians(CAM_TILT_DEG)
     fy = CAM_HEIGHT / (2.0 * math.tan(math.radians(CAM_FOVY_DEG) / 2.0))
     meta.write_text(
@@ -538,6 +573,7 @@ camera_fy: {fy:.6f}
 camera_cx: {CAM_WIDTH / 2.0}
 camera_cy: {CAM_HEIGHT / 2.0}
 imu_xyz_trunk: [{IMU_POS[0]}, {IMU_POS[1]}, {IMU_POS[2]}]
+head_pitch_xyz_trunk: [{head[0]:.8g}, {head[1]:.8g}, {head[2]:.8g}]
 camera_xyz_head: [{EYE_FWD}, 0.0, {EYE_UP}]
 camera_pitch_rad: {tilt:.8g}
 gyro_noise_density: {GYRO_NOISE_DENSITY}
