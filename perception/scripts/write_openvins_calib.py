@@ -5,6 +5,9 @@ OpenVINS T_imu_cam is the camera pose in the IMU frame:
   p_I = R_CtoI * p_C + p_CinI
 Camera frame is the ROS optical frame: x right, y down, z forward.
 IMU frame is the trunk frame: x forward, y left, z up.
+
+Sensor positions, camera tilt, resolution and field of view come from
+models/soccat/sensor_frames.yaml, written by generate_soccat_sdf.py.
 """
 
 from __future__ import annotations
@@ -12,15 +15,18 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+from sensor_frames import load_sensor_frames
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "vio" / "config"
 
-IMU = (0.01498, 0.0, 0.03744)
-HEAD = (0.00384, 0.0, 0.11909)  # head_pitch origin in trunk at STAND
-EYE = (HEAD[0] + 0.055, HEAD[1], HEAD[2] + 0.01)
-TILT = math.radians(20.0)
-W, H = 640, 480
-FOVY = math.radians(70.0)
+FRAMES = load_sensor_frames()
+IMU = FRAMES["imu_xyz_trunk"]
+HEAD = FRAMES["head_pitch_xyz_trunk"]  # head_pitch origin in trunk at STAND
+EYE = [h + e for h, e in zip(HEAD, FRAMES["camera_xyz_head"])]
+TILT = math.radians(FRAMES["camera_tilt_down_deg"])
+W, H = int(FRAMES["camera_width"]), int(FRAMES["camera_height"])
+FOVY = math.radians(FRAMES["camera_fovy_deg"])
 FY = (H / 2.0) / math.tan(FOVY / 2.0)
 FX = FY
 
