@@ -235,7 +235,9 @@ def emit_body(
     link = [
         f'    <link name="{name}">',
         "      <gravity>true</gravity>",
-        f"      <pose>{fmt(pose)}</pose>",
+        # MJCF body positions are relative to the parent body; an SDF link pose without relative_to is relative
+        # to the model frame, which would collapse every limb (and the head camera) towards the trunk origin.
+        f'      <pose relative_to="{parent}">{fmt(pose)}</pose>' if parent else f"      <pose>{fmt(pose)}</pose>",
         inertial_xml(mass if mass > 0 else 0.01, "      "),
         *visuals,
     ]

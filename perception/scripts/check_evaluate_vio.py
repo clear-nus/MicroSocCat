@@ -35,17 +35,18 @@ def quat_zy(yaw: float, pitch: float) -> list[float]:
     return [-sy * sp, cy * sp, sy * cp, cy * cp]
 
 
-def write_case(folder: Path, drift: np.ndarray) -> None:
+def write_case(folder: Path, drift: np.ndarray, scale: float = 1.0, jitter_m: float = 0.0) -> None:
     t = np.arange(0.0, 20.0, 0.02)
     yaw = 0.4 + 2 * np.pi * np.clip((t - 1.0) / 19.0, 0, None)
     pitch = 0.05 * np.sin(2 * np.pi * 1.6 * t)
     trunk = np.column_stack([np.sin(yaw), -np.cos(yaw), 0.12 + 0.006 * np.sin(10 * t)])
     ramp = np.clip((t - 1.0) / (t[-1] - 1.0), 0, None)
     to_odom = rot_zy(ODOM_YAW, 0.0).T
+    noise = np.random.default_rng(0).normal(0.0, jitter_m, (len(t), 3))
     gt_lines, est_lines = [], []
     for i in range(len(t)):
         imu = trunk[i] + rot_zy(yaw[i], pitch[i]) @ IMU + ramp[i] * drift
-        est = to_odom @ (imu - ODOM_SHIFT)
+        est = to_odom @ (scale * imu + noise[i] - ODOM_SHIFT)
         for lines, p, q in (
             (gt_lines, trunk[i], quat_zy(yaw[i], pitch[i])),
             (est_lines, est, quat_zy(yaw[i] - ODOM_YAW, pitch[i])),
@@ -55,10 +56,10 @@ def write_case(folder: Path, drift: np.ndarray) -> None:
     (folder / "est.tum").write_text("\n".join(est_lines) + "\n")
 
 
-def evaluate(drift: np.ndarray, *extra: str) -> dict:
+def evaluate(drift: np.ndarray, *extra: str, scale: float = 1.0, jitter_m: float = 0.0) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        write_case(folder, drift)
+        write_case(folder, drift, scale, jitter_m)
         cmd = [sys.executable, str(EVAL), "--est", str(folder / "est.tum"), "--gt", str(folder / "gt.tum")]
         cmd += ["--out-json", str(folder / "m.json"), "--out-plot", str(folder / "p.png"), *extra]
         run = subprocess.run(cmd, capture_output=True, text=True)
@@ -93,6 +94,13 @@ def main() -> None:
     check("whole-path alignment understates it", m["final_drift_m"] < 0.8 * size)
     print(f"injected {size:.3f} m, start-aligned {m['final_drift_start_aligned_m']:.3f} m, "
           f"whole-path {m['final_drift_m']:.3f} m")
+
+    big = evaluate(np.zeros(3), scale=1.1)
+    check("a 10 % too big estimate has a 10 % scale error", abs(big["scale_error_percent"] - 10.0) < 0.1)
+    check("and a 1.1 path length ratio", abs(big["path_length_ratio_est_over_gt"] - 1.1) < 0.01)
+    shaky = evaluate(np.zeros(3), jitter_m=0.003)
+    check("3 mm of pose jitter does not lengthen the path", abs(shaky["path_length_ratio_est_over_gt"] - 1.0) < 0.02)
+    check("or change the scale", abs(shaky["scale_error_percent"]) < 0.5)
 
 
 if __name__ == "__main__":

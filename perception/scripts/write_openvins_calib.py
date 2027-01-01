@@ -29,6 +29,10 @@ W, H = int(FRAMES["camera_width"]), int(FRAMES["camera_height"])
 FOVY = math.radians(FRAMES["camera_fovy_deg"])
 FY = (H / 2.0) / math.tan(FOVY / 2.0)
 FX = FY
+# Accelerometer bias random walk (m/s^3/sqrt(Hz)), BMI088 class. OpenVINS's EuRoC default of 3e-3 lets the filter
+# explain real acceleration as bias change, and monocular VIO takes its scale from that acceleration: replaying the
+# same drives, 3e-3 overestimated the scale by about 2 percentage points more than this value.
+ACCEL_RANDOM_WALK = 4.0e-4
 
 # Optical axes in the trunk/IMU frame.
 z = (math.cos(TILT), 0.0, -math.sin(TILT))
@@ -60,7 +64,7 @@ imu0:
     - [0.0, 0.0, 1.0, 0.0]
     - [0.0, 0.0, 0.0, 1.0]
   accelerometer_noise_density: 2.0000e-3
-  accelerometer_random_walk: 3.0000e-3
+  accelerometer_random_walk: {ACCEL_RANDOM_WALK:.4e}
   gyroscope_noise_density: 1.5000e-04
   gyroscope_random_walk: 1.9393e-05
   rostopic: /soccat/imu
