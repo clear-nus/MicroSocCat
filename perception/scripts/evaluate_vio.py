@@ -136,10 +136,32 @@ def align_start(est: np.ndarray, gt: np.ndarray, window_s: float = START_WINDOW_
     return (est[:, 1:4] - est[0, 1:4]) @ rz.T + gt[0, 1:4], yaw
 
 
-def path_length(xyz: np.ndarray) -> float:
-    if len(xyz) < 2:
+PATH_STEP_S = 0.2
+
+
+def path_length(tum: np.ndarray, step_s: float = PATH_STEP_S) -> float:
+    """Distance travelled, from poses about step_s apart.
+
+    Summing every pose would count the estimate's pose-to-pose jitter as travel: OpenVINS publishes at the IMU
+    rate (200 Hz), so a few mm of jitter per pose adds 10 to 20 % to the length of a slow drive.
+    """
+    if len(tum) < 2:
         return 0.0
+    idx = np.unique(np.searchsorted(tum[:, 0], np.arange(tum[0, 0], tum[-1, 0], step_s)))
+    idx = np.append(idx[idx < len(tum)], len(tum) - 1)
+    xyz = tum[np.unique(idx), 1:4]
     return float(np.linalg.norm(np.diff(xyz, axis=0), axis=1).sum())
+
+
+def sim3_scale(src: np.ndarray, dst: np.ndarray) -> float:
+    """Scale of the least-squares similarity fit of src onto dst (Umeyama 1991). Below 1: src is too big."""
+    xs = src - src.mean(axis=0)
+    xd = dst - dst.mean(axis=0)
+    u, d, vt = np.linalg.svd(xd.T @ xs / len(src))
+    e = np.ones(3)
+    if np.linalg.det(u) * np.linalg.det(vt) < 0:
+        e[-1] = -1.0
+    return float((d * e).sum() / max((xs * xs).sum() / len(src), 1e-12))
 
 
 def rpe_rmse(est: np.ndarray, gt: np.ndarray, delta_m: float = 0.3) -> float:
@@ -193,8 +215,8 @@ def main() -> None:
     final_drift = float(np.linalg.norm(aligned[-1] - gt_a[-1, 1:4]))
     start_aligned, _ = align_start(est_a, gt_a)
     final_drift_start = float(np.linalg.norm(start_aligned[-1] - gt_a[-1, 1:4]))
-    gt_len = path_length(gt_a[:, 1:4])
-    est_len = path_length(est_a[:, 1:4])
+    gt_len = path_length(gt_a)
+    est_len = path_length(est_a)
     # end-to-start closure on ground truth and estimate, after alignment
     gt_close = float(np.linalg.norm(gt_a[-1, 1:4] - gt_a[0, 1:4]))
     est_close = float(np.linalg.norm(aligned[-1] - aligned[0]))
@@ -205,9 +227,7 @@ def main() -> None:
     drift_pct = 100.0 * final_drift / gt_len if gt_len > 1e-6 else float("nan")
     drift_start_pct = 100.0 * final_drift_start / gt_len if gt_len > 1e-6 else float("nan")
     # Scale diagnostic only. Primary ATE stays SE3, with no scale correction.
-    src = est_a[:, 1:4] - est_a[:, 1:4].mean(0)
-    dst = gt_a[:, 1:4] - gt_a[:, 1:4].mean(0)
-    sim3_scale = float(np.linalg.norm(dst) / max(np.linalg.norm(src), 1e-9))
+    scale = sim3_scale(est_a[:, 1:4], gt_a[:, 1:4])
 
     metrics = {
         "associated_poses": int(len(est_a)),
@@ -224,7 +244,8 @@ def main() -> None:
         "gt_path_length_m": gt_len,
         "est_path_length_m": est_len,
         "path_length_ratio_est_over_gt": (est_len / gt_len) if gt_len > 1e-6 else float("nan"),
-        "sim3_scale_diagnostic": sim3_scale,
+        "sim3_scale_diagnostic": scale,
+        "scale_error_percent": 100.0 * (1.0 / scale - 1.0),
         "gt_loop_closure_m": gt_close,
         "est_loop_closure_m": est_close,
         "alignment": "SE3 Umeyama, no scale",
