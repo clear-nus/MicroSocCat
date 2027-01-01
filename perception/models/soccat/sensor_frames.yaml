@@ -1,0 +1,21 @@
+# Generated with the SDF. Camera and IMU frames at the STAND pose.
+imu_rate_hz: 200.0
+camera_rate_hz: 20.0
+camera_width: 640
+camera_height: 480
+camera_fovy_deg: 70.0
+camera_tilt_down_deg: 20.0
+camera_fx: 342.755522
+camera_fy: 342.755522
+camera_cx: 320.0
+camera_cy: 240.0
+imu_xyz_trunk: [0.01498, 0.0, 0.03744]
+head_pitch_xyz_trunk: [0.00384, 0, 0.11909]
+camera_xyz_head: [0.055, 0.0, 0.01]
+camera_pitch_rad: 0.34906585
+gyro_noise_density: 0.00015
+accel_noise_density: 0.002
+gyro_sample_stddev: 0.0021213203
+accel_sample_stddev: 0.028284271
+stand_height_m: 0.1189
+mesh_dir: soccat_rl/src/mjlab_microduck/robot/soccat_v15/assets
